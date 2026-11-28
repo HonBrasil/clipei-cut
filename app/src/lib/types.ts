@@ -78,6 +78,7 @@ export type Project = {
   transcript?: Transcript;
   clips?: Clip[];
   webcam?: Rect | null; // em pixels do vídeo original
+  game?: Rect | null; // área do jogo escolhida (null/ausente = centro do vídeo)
   captionPos?: "topo" | "meio" | "baixo"; // posição da legenda escolhida na tela de clipes
   gameEvents?: GameEvent[]; // jogadas vistas na tela (modo jogo)
   speakers?: [Rect, Rect] | null; // podcast: área de cada pessoa (proporção 9:8), em pixels do vídeo original

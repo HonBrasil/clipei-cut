@@ -1,5 +1,6 @@
 // Tudo que mexe em vídeo roda localmente com o FFmpeg empacotado no app.
 import { Command } from "@tauri-apps/plugin-shell";
+import { gameArea } from "./area";
 import { readTextFile, mkdir, remove, exists } from "@tauri-apps/plugin-fs";
 import { appCacheDir, join } from "@tauri-apps/api/path";
 import { layoutSize, type Clip, type Layout, type Rect, type VideoInfo } from "./types";
@@ -191,6 +192,7 @@ export type Effects = {
   zoomExpr?: string; // curva de zoom pronta (expressão do FFmpeg)
   emojis?: EmojiOverlay[]; // emojis por cima do vídeo (linha do tempo final)
   speakers?: [Rect, Rect] | null; // podcast: área de cada pessoa
+  game?: Rect | null; // área do jogo escolhida pelo usuário
   logo?: { file: string; x: number; y: number; w: number; opacity: number } | null; // kit da marca
 };
 
@@ -229,8 +231,8 @@ export function buildFilter(
       `[p2]crop=${b.w}:${b.h}:${b.x}:${b.y},scale=540:1080,setsar=1${zoom(540, 1080)}[s2];` +
       `[s1][s2]hstack=inputs=2[base]`;
   } else if (layout === "square") {
-    const side = even(Math.min(W, H));
-    base = `${src}crop=${side}:${side}:${even((W - side) / 2)}:${even((H - side) / 2)},scale=1080:1080,setsar=1${zoom(1080, 1080)}[base]`;
+    const g = gameArea(fx.game, 1, W, H);
+    base = `${src}crop=${g.w}:${g.h}:${g.x}:${g.y},scale=1080:1080,setsar=1${zoom(1080, 1080)}[base]`;
   } else if (layout === "podcast" && fx.speakers) {
     // Podcast em 9:16: uma pessoa em cima e outra embaixo
     const [a, b] = fx.speakers.map((r) => coverRect(r, 1080 / 960, W, H));
@@ -244,20 +246,17 @@ export function buildFilter(
     const ch = even(Math.min(webcam.h, H));
     const cx = even(Math.max(0, Math.min(W - cw, webcam.x)));
     const cy = even(Math.max(0, Math.min(H - ch, webcam.y)));
-    const gh = H;
-    const gw = even(Math.min(W, gh * (1080 / 1200)));
-    const gx = even((W - gw) / 2);
+    const g = gameArea(fx.game, 1080 / 1200, W, H);
     // No layout com webcam, o zoom vai no rosto (reação), não no jogo
     base =
       `${src}split=2[c][g];` +
       `[c]crop=${cw}:${ch}:${cx}:${cy},scale=1080:720:force_original_aspect_ratio=increase,crop=1080:720,setsar=1${zoom(1080, 720)}[cam];` +
-      `[g]crop=${gw}:${gh}:${gx}:0,scale=1080:1200:force_original_aspect_ratio=increase,crop=1080:1200,setsar=1${zr ? `,fps=${video.fps.toFixed(3)}` : ""}[game];` +
+      `[g]crop=${g.w}:${g.h}:${g.x}:${g.y},scale=1080:1200:force_original_aspect_ratio=increase,crop=1080:1200,setsar=1${zr ? `,fps=${video.fps.toFixed(3)}` : ""}[game];` +
       `[cam][game]vstack=inputs=2[base]`;
   } else {
     // Só gameplay (ou cam-top sem webcam detectada): recorte central 9:16
-    const gw = even(Math.min(W, H * (9 / 16)));
-    const gx = even((W - gw) / 2);
-    base = `${src}crop=${gw}:${H}:${gx}:0,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1${zoom(1080, 1920)}[base]`;
+    const g = gameArea(fx.game, 9 / 16, W, H);
+    base = `${src}crop=${g.w}:${g.h}:${g.x}:${g.y},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1${zoom(1080, 1920)}[base]`;
   }
 
   // Legenda (fontes copiadas para a pasta "fonts" ao lado do .ass)
@@ -373,7 +372,7 @@ export async function exportCover(opts: {
   workDir: string;
   assFile: string;
   outPath: string;
-  fx?: Pick<Effects, "speakers" | "logo">;
+  fx?: Pick<Effects, "speakers" | "logo" | "game">;
 }): Promise<void> {
   const fx = opts.fx ?? {};
   const filter = buildFilter(opts.video, opts.layout, opts.webcam, opts.assFile, "1080p60", fx);

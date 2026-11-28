@@ -2,6 +2,7 @@
 // imagem, sem custo) e só esses momentos vão para a IA de visão, que diz se houve jogada.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
+import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { run, workDir } from "./ffmpeg";
 import { authHeaders, fnUrl, parse } from "./ai";
 import type { GameCategory, GameEvent, VideoInfo } from "./types";
@@ -19,17 +20,49 @@ export const GAME_CATS: Array<{ id: GameCategory; label: string; icon: string; h
 
 export const isGame = (c: GameCategory | undefined) => !!c && c !== "conversa";
 
+/**
+ * Roda o FFmpeg lendo a saída linha a linha, com progresso e tempo máximo.
+ * Se passar do tempo, para e devolve o que já leu (resultado parcial ainda serve).
+ */
+function streamFfmpeg(args: string[], total: number, onProgress: (p: number) => void, maxMs: number): Promise<string[]> {
+  return new Promise((resolve) => {
+    const lines: string[] = [];
+    const cmd = Command.sidecar("binaries/ffmpeg", ["-hide_banner", "-nostats", "-progress", "pipe:2", ...args]);
+    let child: Child | null = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(lines);
+    };
+    const timer = setTimeout(() => {
+      child?.kill().catch(() => {});
+      finish();
+    }, maxMs);
+    cmd.stdout.on("data", (l: string) => lines.push(l));
+    cmd.stderr.on("data", (l: string) => {
+      const m = /^out_time_us=(\d+)/.exec(l.trim());
+      if (m && total > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / total));
+    });
+    cmd.on("close", finish);
+    cmd.on("error", finish);
+    cmd.spawn().then((c) => (child = c)).catch(finish);
+  });
+}
+
 // ---------- 1. Energia do áudio (1 valor por segundo, em dB) ----------
-export async function audioEnergy(video: VideoInfo): Promise<number[]> {
+export async function audioEnergy(video: VideoInfo, onProgress: (p: number) => void = () => {}): Promise<number[]> {
   if (!video.hasAudio) return [];
-  const r = await run("ffmpeg", [
-    "-hide_banner", "-nostats", "-i", video.path, "-vn", "-ac", "1",
-    "-af", "aresample=8000,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
-    "-f", "null", "-",
-  ]);
+  const lines = await streamFfmpeg(
+    ["-i", video.path, "-vn", "-ac", "1", "-af", "aresample=8000,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-", "-f", "null", "-"],
+    video.duration,
+    onProgress,
+    Math.max(120_000, video.duration * 100),
+  );
   const out: number[] = [];
   let t = 0;
-  for (const line of r.stdout.split(/\r?\n/)) {
+  for (const line of lines) {
     const pt = /pts_time:([\d.]+)/.exec(line);
     if (pt) t = Math.round(Number(pt[1]));
     const db = /RMS_level=(-?[\d.]+|-inf)/.exec(line);
@@ -40,15 +73,17 @@ export async function audioEnergy(video: VideoInfo): Promise<number[]> {
 }
 
 // ---------- 2. Mudanças bruscas de imagem (só quadros-chave: rápido) ----------
-export async function sceneChanges(video: VideoInfo): Promise<Array<{ t: number; s: number }>> {
-  const r = await run("ffmpeg", [
-    "-hide_banner", "-nostats", "-skip_frame", "nokey", "-i", video.path, "-an",
-    "-vf", "scale=160:-2,select='gt(scene,0.1)',metadata=print:file=-",
-    "-f", "null", "-",
-  ]);
+export async function sceneChanges(video: VideoInfo, onProgress: (p: number) => void = () => {}): Promise<Array<{ t: number; s: number }>> {
+  const lines = await streamFfmpeg(
+    ["-skip_frame", "nokey", "-i", video.path, "-an", "-sn", "-vf", "scale=160:-2,select='gte(scene,0)',metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater:file=-", "-f", "null", "-"],
+    video.duration,
+    onProgress,
+    // no máximo ~10% da duração do vídeo (mín. 1,5 min); depois segue com o que já achou
+    Math.max(90_000, video.duration * 100),
+  );
   const out: Array<{ t: number; s: number }> = [];
   let t = -1;
-  for (const line of r.stdout.split(/\r?\n/)) {
+  for (const line of lines) {
     const pt = /pts_time:([\d.]+)/.exec(line);
     if (pt) t = Number(pt[1]);
     const sc = /scene_score=([\d.]+)/.exec(line);
@@ -125,9 +160,16 @@ async function toBase64(path: string): Promise<string> {
 // ---------- Tudo junto ----------
 export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgress?: (p: number) => void): Promise<GameEvent[]> {
   if (!isGame(cat)) return [];
-  onProgress?.(0.02);
-  const [energy, scenes] = await Promise.all([audioEnergy(video).catch(() => []), sceneChanges(video).catch(() => [])]);
-  onProgress?.(0.25);
+  // Etapa local (no PC): 0–40% da barra
+  let pa = 0;
+  let pv = 0;
+  const local = () => onProgress?.(0.01 + 0.39 * (video.hasAudio ? (pa + pv) / 2 : pv));
+  local();
+  const [energy, scenes] = await Promise.all([
+    audioEnergy(video, (p) => ((pa = p), local())).catch(() => []),
+    sceneChanges(video, (p) => ((pv = p), local())).catch(() => []),
+  ]);
+  onProgress?.(0.4);
   const cands = pickCandidates(energy, scenes, video.duration, cat);
   if (!cands.length) return [];
 
@@ -156,7 +198,7 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
         if (String(e).includes("limite")) break;
       }
     }
-    onProgress?.(0.25 + 0.75 * Math.min(1, (b + BATCH) / cands.length));
+    onProgress?.(0.4 + 0.6 * Math.min(1, (b + BATCH) / cands.length));
   }
   return events.filter((e) => e.score >= 40).sort((a, b) => a.t - b.t);
 }

@@ -247,6 +247,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
               zoom: plan.zoom,
               zoomExpr: plan.zoom.length ? zoomExprOf(plan.zoom) : undefined,
               speakers,
+              game: project.game ?? null,
               logo: branded && kit.logo ? { file: kit.logo, ...logoBox(kit, layout), opacity: kit.logoOpacity } : null,
               emojis: plan.emojis.map((e) => {
                 const size = layout === "wide" ? 110 : 140;
@@ -273,7 +274,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
               workDir: wdir,
               assFile: coverAss,
               outPath: outPath.replace(/\.mp4$/i, "_capa.jpg"),
-              fx: { speakers, logo: branded && kit.logo ? { file: kit.logo, ...logoBox(kit, layout), opacity: kit.logoOpacity } : null },
+              fx: { speakers, game: project.game ?? null, logo: branded && kit.logo ? { file: kit.logo, ...logoBox(kit, layout), opacity: kit.logoOpacity } : null },
             }).catch((e) => console.warn("Capa não gerada", e));
           }
           setJob(job.id, { status: "pronto", pct: 1, path: outPath });
@@ -302,7 +303,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
       <header style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 16 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <button className="linkBtn" style={{ alignSelf: "flex-start", display: "flex", gap: 6, alignItems: "center" }} onClick={onBack}>
-            <Icon name="back" size={14} /> Formato e webcam
+            <Icon name="back" size={14} /> Formato, webcam e jogo
           </button>
           <h1 className="title">
             <span className="sl">//</span> {clips.length} clipes <em>prontos</em>
@@ -558,6 +559,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
               layout={layoutOf(formats.includes(pvFormat) ? pvFormat : formats[0])}
               webcam={layoutOf(formats.includes(pvFormat) ? pvFormat : formats[0]) === "cam-top" ? project.webcam : null}
               speakers={projectLayout === "podcast" ? project.speakers ?? null : null}
+              game={project.game ?? null}
               brand={brandActive(settings.brand, paid) ? { kit: settings.brand, cta: ctaOf(settings.brand, paid) } : null}
               words={project.transcript ? wordsForClip(project.transcript.words, current) : []}
               plan={currentPlan}

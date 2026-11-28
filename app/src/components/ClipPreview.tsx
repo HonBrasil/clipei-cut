@@ -1,5 +1,6 @@
 // Prévia do clipe como ele vai sair: mesmo recorte da exportação (desenhado num
 // canvas a partir do vídeo original) + legenda animada no modelo escolhido.
+import { gameArea } from "../lib/area";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
@@ -67,10 +68,11 @@ export function ClipPreview(props: {
   seek?: { t: number; n: number }; // pedido de pulo (tempo do vídeo original)
   plan?: ClipPlan; // cortes, destaques, emojis e zoom (edição automática)
   speakers?: [Rect, Rect] | null; // podcast
+  game?: Rect | null; // área do jogo escolhida
   brand?: { kit: BrandKit; cta: Cta | null } | null; // kit da marca (planos pagos)
   onTime?: (abs: number) => void; // tempo atual no vídeo original (para marcar início/fim)
 }) {
-  const { video, clip, layout, webcam, model, censor, watermark, seek, plan, speakers, brand } = props;
+  const { video, clip, layout, webcam, model, censor, watermark, seek, plan, speakers, brand, game: gameRect } = props;
   const words = plan ? plan.words : props.words;
   const onTimeRef = useRef(props.onTime);
   onTimeRef.current = props.onTime;
@@ -161,18 +163,15 @@ export function ClipPreview(props: {
             else ctx.drawImage(v, a.x, a.y, a.w, a.h, 0, (i * CH) / 2, CW, CH / 2);
           });
         } else if (layout === "square") {
-          const sd = Math.min(W, H);
-          const a = zoomed({ x: (W - sd) / 2, y: (H - sd) / 2, w: sd, h: sd });
+          const a = zoomed(gameArea(gameRect, 1, W, H));
           ctx.drawImage(v, a.x, a.y, a.w, a.h, 0, 0, CW, CH);
         } else if (hasCam && webcam) {
           const cam = zoomed(cover({ x: webcam.x, y: webcam.y, w: Math.min(webcam.w, W), h: Math.min(webcam.h, H) }, 1080 / 720));
           ctx.drawImage(v, cam.x, cam.y, cam.w, cam.h, 0, 0, CW, 720 * k);
-          const gw = Math.min(W, H * (1080 / 1200));
-          const game = cover({ x: (W - gw) / 2, y: 0, w: gw, h: H }, 1080 / 1200);
+          const game = gameArea(gameRect, 1080 / 1200, W, H);
           ctx.drawImage(v, game.x, game.y, game.w, game.h, 0, 720 * k, CW, 1200 * k);
         } else {
-          const gw = Math.min(W, H * (9 / 16));
-          const g = zoomed(cover({ x: (W - gw) / 2, y: 0, w: gw, h: H }, 9 / 16));
+          const g = zoomed(gameArea(gameRect, 9 / 16, W, H));
           ctx.drawImage(v, g.x, g.y, g.w, g.h, 0, 0, CW, CH);
         }
         if (rel >= rawLen || rel < -0.5) {
@@ -185,7 +184,7 @@ export function ClipPreview(props: {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [layout, hasCam, webcam, speakers, video.width, video.height, clip.start, len, rawLen, keeps, zoomList, CW, CH, k]);
+  }, [layout, hasCam, webcam, speakers, gameRect, video.width, video.height, clip.start, len, rawLen, keeps, zoomList, CW, CH, k]);
 
   function toggle() {
     const v = vRef.current;

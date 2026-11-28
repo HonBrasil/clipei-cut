@@ -518,3 +518,13 @@ select.input { padding-right: 10px; }
 .catOpt.on { border-color: var(--red-text); background: var(--red-tint); box-shadow: inset 0 0 0 1px var(--red-text); }
 .catIcon { font-size: 22px; line-height: 1.2; }
 .gameBadge { background: #12261c; color: #7ff0ad; border: 1px solid #1f5136; }
+
+/* Área do jogo no editor de quadro */
+.camBox.game { outline-color: #3ddc84; background: transparent; box-shadow: 0 0 0 9999px rgba(5, 5, 8, 0.58); }
+.camBox.game .tag { background: #157a45; }
+.camBox.game .handle { border-color: #3ddc84; }
+.camBox:focus-visible { outline-style: solid; }
+.areaRow { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.outPrev { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.outPrev canvas { width: 108px; height: 192px; border-radius: 10px; border: 1px solid var(--line2); background: #000; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.outPrev figcaption { font-size: 11.5px; color: var(--muted); }

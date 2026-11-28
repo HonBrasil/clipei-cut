@@ -23,6 +23,32 @@ import { Referral } from "../screens/Referral";
 import { Creator } from "../screens/Creator";
 import { Group } from "../screens/Group";
 import type { Project } from "../lib/types";
+import { Analysis } from "../screens/Analysis";
+import { useState } from "react";
+
+/** Quadro falso (jogo + webcam no canto) para testar o editor de áreas. */
+function fakeFrame(): string {
+  const c = document.createElement("canvas");
+  c.width = 960;
+  c.height = 540;
+  const x = c.getContext("2d")!;
+  const g = x.createLinearGradient(0, 0, 960, 540);
+  g.addColorStop(0, "#1b3a5c");
+  g.addColorStop(1, "#3c1d4f");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 960, 540);
+  x.strokeStyle = "rgba(255,255,255,.25)";
+  for (let i = 0; i < 960; i += 60) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 540); x.stroke(); }
+  x.fillStyle = "#ffd34d";
+  x.beginPath(); x.arc(480, 270, 10, 0, 7); x.fill(); // mira
+  x.fillStyle = "#fff"; x.font = "bold 28px sans-serif"; x.fillText("KILLFEED  ⚔", 700, 40); x.fillText("100 HP", 30, 510);
+  x.fillStyle = "#c28a6b"; x.fillRect(700, 350, 240, 180); x.fillStyle = "#222"; x.font = "bold 22px sans-serif"; x.fillText("webcam", 775, 445);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+function AnalysisDemo() {
+  const [p, setP] = useState<Project>({ ...DEMO, frameUrl: fakeFrame() });
+  return <Analysis project={p} online paid onChange={(fn) => setP(fn)} onCredits={() => {}} onBack={() => {}} onDone={() => {}} />;
+}
 
 const W = (word: string, start: number, end: number) => ({ word, start, end });
 const DEMO: Project = {
@@ -70,6 +96,7 @@ createRoot(document.getElementById("root")!).render(
     <div className="shell">
       <Sidebar screen={s} credits={acc.totalSeconds} account={acc} onNavigate={(n) => (location.search = `?s=${n}`)} onLogout={() => {}} />
       <main className="main">
+        {s === ("analysis" as Screen) && <AnalysisDemo />}
         {s === "home" && <Home online credits={acc.totalSeconds} paid trialBlocked={false} onPlans={() => {}} onStart={() => {}} />}
         {s === "clips" && <Clips project={DEMO} paid onChange={() => {}} onBack={() => {}} onPlans={() => {}} />}
         {s === "brand" && <Brand paid onPlans={() => {}} />}

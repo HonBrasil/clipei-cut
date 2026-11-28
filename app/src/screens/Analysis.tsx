@@ -7,6 +7,7 @@ import { detectPlays, isGame } from "../lib/gameplay";
 import { fmtTime } from "../lib/format";
 import type { Layout, Project, Rect } from "../lib/types";
 import { useSettings } from "../lib/settings";
+import { GAME_ASPECT, gameArea } from "../lib/area";
 import { openSupport } from "../lib/support";
 
 type StepId = "detect" | "audio" | "transcribe" | "gameplay" | "ai";
@@ -140,6 +141,7 @@ export function Analysis(props: {
 
   const ready = Boolean(project.clips);
   const layout = project.layout ?? "cam-top";
+  const gameAspect = layout === "cam-top" || layout === "game-only" ? GAME_ASPECT[layout] : undefined;
 
   return (
     <>
@@ -165,17 +167,25 @@ export function Analysis(props: {
               video={{ w: video.width, h: video.height }}
               boxes={
                 layout === "podcast" && project.speakers
-                  ? project.speakers.map((rect, i) => ({ rect, label: i === 0 ? "Pessoa 1 · em cima" : "Pessoa 2 · embaixo" }))
-                  : layout === "cam-top" && project.webcam
-                    ? [{ rect: project.webcam, label: `Webcam${confidence > 0 ? ` · ${Math.round(confidence * 100)}%` : ""}` }]
-                    : []
+                  ? project.speakers.map((rect, i) => ({ id: `p${i}`, rect, label: i === 0 ? "Pessoa 1 · em cima" : "Pessoa 2 · embaixo", aspect: 1080 / 960, kind: i === 1 ? "alt" : "" }))
+                  : [
+                      ...(gameAspect
+                        ? [{ id: "game", rect: gameArea(project.game, gameAspect, video.width, video.height), label: "🎮 Jogo", aspect: gameAspect, kind: "game" }]
+                        : []),
+                      ...(layout === "cam-top" && project.webcam
+                        ? [{ id: "webcam", rect: project.webcam, label: `📷 Webcam${confidence > 0 ? ` · ${Math.round(confidence * 100)}%` : ""}`, kind: "" }]
+                        : []),
+                    ]
               }
-              aspect={layout === "podcast" ? 1080 / 960 : undefined}
-              onRect={(i, r) =>
+              onRect={(id, r) =>
                 onChange((p) =>
-                  layout === "podcast" && p.speakers
-                    ? { ...p, speakers: (i === 0 ? [r, p.speakers[1]] : [p.speakers[0], r]) as [Rect, Rect] }
-                    : { ...p, webcam: r },
+                  id === "p0" && p.speakers
+                    ? { ...p, speakers: [r, p.speakers[1]] as [Rect, Rect] }
+                    : id === "p1" && p.speakers
+                      ? { ...p, speakers: [p.speakers[0], r] as [Rect, Rect] }
+                      : id === "game"
+                        ? { ...p, game: r }
+                        : { ...p, webcam: r },
                 )
               }
             />
@@ -184,16 +194,26 @@ export function Analysis(props: {
               <span className="muted">Carregando prévia…</span>
             </div>
           )}
-          <span className="muted small">
-            {layout === "podcast"
-              ? "Arraste cada quadro para a pessoa certa. A pessoa 1 fica em cima e a 2 embaixo no vídeo final."
-              : layout !== "cam-top"
-              ? "Nesse formato a webcam não é usada."
-              : project.webcam
-                ? "Arraste o retângulo para ajustar a área da câmera. Use o canto branco para mudar o tamanho."
-                : "Não encontramos webcam. Clique em “Marcar webcam” se o vídeo tiver uma câmera."}
-          </span>
-          {layout === "cam-top" && !project.webcam && project.frameUrl && (
+          <div className="areaRow">
+            <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+              <span className="muted small">
+                {layout === "podcast"
+                  ? "Arraste cada quadro para a pessoa certa. A pessoa 1 fica em cima e a 2 embaixo no vídeo final."
+                  : layout === "wide"
+                    ? "No horizontal o vídeo inteiro aparece, sem recorte."
+                    : layout === "cam-top"
+                      ? project.webcam
+                        ? "Arraste o quadro verde para escolher a parte do jogo e o vermelho para a webcam. Use o canto branco para aproximar ou afastar."
+                        : "Arraste o quadro verde para escolher a parte do jogo. Não achamos webcam: clique em “Marcar webcam” se tiver uma câmera."
+                      : "Arraste o quadro verde para escolher a parte da tela que aparece no vídeo. Use o canto branco para aproximar ou afastar."}
+              </span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {gameAspect && project.game && (
+                  <button className="btn" onClick={() => onChange((p) => ({ ...p, game: null }))}>
+                    Centralizar jogo
+                  </button>
+                )}
+                {layout === "cam-top" && !project.webcam && project.frameUrl && (
             <button
               className="btn"
               style={{ alignSelf: "flex-start" }}
@@ -207,6 +227,17 @@ export function Analysis(props: {
               Marcar webcam
             </button>
           )}
+                {layout === "cam-top" && project.webcam && (
+                  <button className="btn" onClick={() => onChange((p) => ({ ...p, webcam: null, layout: "game-only" }))}>
+                    Sem webcam
+                  </button>
+                )}
+              </div>
+            </div>
+            {project.frameUrl && gameAspect && (
+              <OutputPreview frameUrl={project.frameUrl} W={video.width} H={video.height} layout={layout} webcam={project.webcam ?? null} game={project.game ?? null} />
+            )}
+          </div>
         </section>
 
         <section className="card" style={{ flex: "2 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 18 }} aria-label="Progresso e formato">
@@ -292,22 +323,18 @@ function LayoutBtn(props: { id: Layout; cur: Layout; name: string; desc: string;
   );
 }
 
-/** Imagem do vídeo com o retângulo da webcam arrastável/redimensionável. */
-function CamEditor(props: {
-  frameUrl: string;
-  video: { w: number; h: number };
-  boxes: Array<{ rect: Rect; label: string }>;
-  aspect?: number; // trava a proporção ao redimensionar (podcast)
-  onRect: (i: number, r: Rect) => void;
-}) {
-  const { frameUrl, video, boxes, aspect, onRect } = props;
-  const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ i: number; mode: "move" | "resize"; sx: number; sy: number; start: Rect } | null>(null);
+type EditBox = { id: string; rect: Rect; label: string; aspect?: number; kind?: string };
 
-  function begin(e: RPointerEvent, i: number, mode: "move" | "resize") {
+/** Imagem do vídeo com os quadros (webcam, jogo, pessoas) arrastáveis/redimensionáveis. */
+function CamEditor(props: { frameUrl: string; video: { w: number; h: number }; boxes: EditBox[]; onRect: (id: string, r: Rect) => void }) {
+  const { frameUrl, video, boxes, onRect } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ b: EditBox; mode: "move" | "resize"; sx: number; sy: number } | null>(null);
+
+  function begin(e: RPointerEvent, b: EditBox, mode: "move" | "resize") {
     e.stopPropagation();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { i, mode, sx: e.clientX, sy: e.clientY, start: boxes[i].rect };
+    drag.current = { b, mode, sx: e.clientX, sy: e.clientY };
   }
   function move(e: RPointerEvent) {
     const d = drag.current;
@@ -316,48 +343,112 @@ function CamEditor(props: {
     const k = video.w / el.clientWidth;
     const dx = (e.clientX - d.sx) * k;
     const dy = (e.clientY - d.sy) * k;
+    const start = d.b.rect;
+    const aspect = d.b.aspect;
     let r: Rect;
     if (d.mode === "move") {
-      r = { ...d.start, x: clamp(d.start.x + dx, 0, video.w - d.start.w), y: clamp(d.start.y + dy, 0, video.h - d.start.h) };
+      r = { ...start, x: clamp(start.x + dx, 0, video.w - start.w), y: clamp(start.y + dy, 0, video.h - start.h) };
     } else if (aspect) {
-      let w = clamp(d.start.w + dx, 120, video.w - d.start.x);
+      // proporção travada: o canto segue o mouse pelo lado que mexeu mais
+      const minW = Math.max(80, video.h * 0.2 * aspect);
+      let w = clamp(Math.max(start.w + dx, (start.h + dy) * aspect), minW, video.w - start.x);
       let h = w / aspect;
-      if (d.start.y + h > video.h) {
-        h = video.h - d.start.y;
+      if (start.y + h > video.h) {
+        h = video.h - start.y;
         w = h * aspect;
       }
-      r = { ...d.start, w, h };
+      r = { ...start, w, h };
     } else {
-      r = { ...d.start, w: clamp(d.start.w + dx, 80, video.w - d.start.x), h: clamp(d.start.h + dy, 60, video.h - d.start.y) };
+      r = { ...start, w: clamp(start.w + dx, 80, video.w - start.x), h: clamp(start.h + dy, 60, video.h - start.y) };
     }
-    onRect(d.i, { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
+    onRect(d.b.id, { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
   }
   function end() {
     drag.current = null;
+  }
+  // teclado: setas movem o quadro selecionado (acessibilidade)
+  function key(e: React.KeyboardEvent, b: EditBox) {
+    const step = (e.shiftKey ? 0.05 : 0.01) * video.w;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const r = b.rect;
+    onRect(b.id, { ...r, x: Math.round(clamp(r.x + d[0], 0, video.w - r.w)), y: Math.round(clamp(r.y + d[1], 0, video.h - r.h)) });
   }
 
   return (
     <div ref={box} className="frame" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <img src={frameUrl} alt="Quadro do vídeo" />
-      {boxes.map(({ rect, label }, i) => (
-        <div
-          key={i}
-          className={`camBox ${i === 1 ? "alt" : ""}`}
-          onPointerDown={(e) => begin(e, i, "move")}
-          style={{
-            left: `${(rect.x / video.w) * 100}%`,
-            top: `${(rect.y / video.h) * 100}%`,
-            width: `${(rect.w / video.w) * 100}%`,
-            height: `${(rect.h / video.h) * 100}%`,
-          }}
-        >
-          <span className="tag" style={rect.y / video.h < 0.08 ? { top: "auto", bottom: -30 } : undefined}>
-            {label}
-          </span>
-          <span className="handle" onPointerDown={(e) => begin(e, i, "resize")} />
-        </div>
-      ))}
+      {boxes.map((b) => {
+        const { rect, label } = b;
+        // o rótulo vai para dentro/baixo quando o quadro encosta no topo
+        const tagInside = rect.y / video.h < 0.08;
+        return (
+          <div
+            key={b.id}
+            className={`camBox ${b.kind ?? ""}`}
+            tabIndex={0}
+            role="group"
+            aria-label={`${label}: arraste para mover`}
+            onKeyDown={(e) => key(e, b)}
+            onPointerDown={(e) => begin(e, b, "move")}
+            style={{
+              left: `${(rect.x / video.w) * 100}%`,
+              top: `${(rect.y / video.h) * 100}%`,
+              width: `${(rect.w / video.w) * 100}%`,
+              height: `${(rect.h / video.h) * 100}%`,
+            }}
+          >
+            <span className="tag" style={tagInside ? { top: 8, left: 8 } : undefined}>
+              {label}
+            </span>
+            <span className="handle" onPointerDown={(e) => begin(e, b, "resize")} />
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+/** Miniatura de como o clipe vai ficar (com o quadro de referência). */
+function OutputPreview(props: { frameUrl: string; W: number; H: number; layout: Layout; webcam: Rect | null; game: Rect | null }) {
+  const { frameUrl, W, H, layout, webcam, game } = props;
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const i = new Image();
+    i.onload = () => setImg(i);
+    i.src = frameUrl;
+  }, [frameUrl]);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !img) return;
+    const ctx = c.getContext("2d")!;
+    const CW = c.width;
+    const CH = c.height;
+    const sx = img.naturalWidth / W; // o quadro pode estar em resolução menor que o vídeo
+    const sy = img.naturalHeight / H;
+    const draw = (r: Rect, dx: number, dy: number, dw: number, dh: number) => ctx.drawImage(img, r.x * sx, r.y * sy, r.w * sx, r.h * sy, dx, dy, dw, dh);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, CW, CH);
+    if (layout === "cam-top" && webcam) {
+      const camH = (CH * 720) / 1920;
+      const ca = 1080 / 720;
+      let cw = Math.min(webcam.w, W);
+      let ch = Math.min(webcam.h, H);
+      if (cw / ch > ca) cw = ch * ca;
+      else ch = cw / ca;
+      draw({ x: webcam.x + (Math.min(webcam.w, W) - cw) / 2, y: webcam.y + (Math.min(webcam.h, H) - ch) / 2, w: cw, h: ch }, 0, 0, CW, camH);
+      draw(gameArea(game, 1080 / 1200, W, H), 0, camH, CW, CH - camH);
+    } else {
+      draw(gameArea(game, 9 / 16, W, H), 0, 0, CW, CH);
+    }
+  }, [img, W, H, layout, webcam, game]);
+  return (
+    <figure className="outPrev">
+      <canvas ref={ref} width={216} height={384} aria-label="Prévia de como o clipe vai ficar" />
+      <figcaption>Como vai ficar</figcaption>
+    </figure>
   );
 }
 
