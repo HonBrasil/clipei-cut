@@ -41,6 +41,68 @@ Deno.serve(async (req) => {
       return json({ creators: data ?? [] });
     }
 
+    // ---------- Cupons de promoção ----------
+    if (action === "coupons") {
+      const { data, error } = await db.rpc("admin_coupons");
+      if (error) throw error;
+      return json({ coupons: data ?? [] });
+    }
+    if (action === "coupon_save") {
+      const c = (body.coupon ?? {}) as Record<string, unknown>;
+      const code = String(c.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!/^[A-Z0-9]{3,20}$/.test(code)) return fail("codigo", "O código precisa ter de 3 a 20 letras ou números, sem espaço.");
+      const kind = c.kind === "pct" ? "pct" : "valor";
+      const amount = Math.round(Number(c.amount) * 100) / 100;
+      if (!(amount > 0)) return fail("valor", "Informe o valor do desconto.");
+      if (kind === "pct" && amount > 90) return fail("valor", "O desconto em % vai até 90%.");
+      if (kind === "valor" && amount > 5000) return fail("valor", "Desconto alto demais.");
+      const applies = ["tudo", "planos", "horas"].includes(String(c.applies)) ? String(c.applies) : "tudo";
+      const maxUses = c.maxUses === null || c.maxUses === "" || c.maxUses === undefined ? null : Math.max(1, Math.floor(Number(c.maxUses)));
+      const expires = c.expiresAt ? new Date(String(c.expiresAt)) : null;
+      if (expires && isNaN(expires.getTime())) return fail("validade", "Data de validade inválida.");
+      const row = {
+        code,
+        kind,
+        amount,
+        applies,
+        min_price: Math.max(0, Number(c.minPrice) || 0),
+        max_uses: maxUses !== null && Number.isFinite(maxUses) ? maxUses : null,
+        once_per_user: c.oncePerUser !== false,
+        first_purchase_only: c.firstPurchaseOnly === true,
+        expires_at: expires ? expires.toISOString() : null,
+        active: c.active !== false,
+        note: typeof c.note === "string" ? c.note.slice(0, 200).trim() || null : null,
+      };
+      if (body.isNew) {
+        const { error } = await db.from("coupons").insert({ ...row, created_by: adminEmail });
+        if (error) {
+          if (String(error.code) === "23505") return fail("codigo", "Já existe um cupom com esse código.");
+          throw error;
+        }
+      } else {
+        const { error } = await db.from("coupons").update(row).eq("code", code);
+        if (error) throw error;
+      }
+      await db.from("admin_actions").insert({ user_id: null, admin_email: adminEmail, action: body.isNew ? "cupom_criado" : "cupom_editado", details: row });
+      const { data } = await db.rpc("admin_coupons");
+      return json({ coupons: data ?? [] });
+    }
+    if (action === "coupon_active" || action === "coupon_delete") {
+      const code = String(body.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (action === "coupon_active") {
+        const { error } = await db.from("coupons").update({ active: body.active === true }).eq("code", code);
+        if (error) throw error;
+      } else {
+        // Cupom já usado não some (mantém o histórico): só é desativado
+        const { count } = await db.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("code", code);
+        if ((count ?? 0) > 0) await db.from("coupons").update({ active: false }).eq("code", code);
+        else await db.from("coupons").delete().eq("code", code);
+      }
+      await db.from("admin_actions").insert({ user_id: null, admin_email: adminEmail, action: action === "coupon_delete" ? "cupom_apagado" : body.active ? "cupom_ativado" : "cupom_pausado", details: { code } });
+      const { data } = await db.rpc("admin_coupons");
+      return json({ coupons: data ?? [] });
+    }
+
     if (!needUser()) return fail("conta", "Conta inválida.");
 
     // Transforma a conta em criador (ou atualiza os benefícios)

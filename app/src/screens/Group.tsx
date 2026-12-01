@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { couponPrice, useCoupon } from "../lib/coupons";
+import { CouponBox, Price } from "../components/CouponBox";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Icon } from "../components/Icon";
 import { brl, PLAN_INFO, startCheckout } from "../lib/account";
@@ -21,6 +23,7 @@ import {
 const date = (s: string | null) => (s ? new Date(s).toLocaleDateString("pt-BR") : "—");
 
 export function Group({ onPlans, onChanged }: { onPlans: () => void; onChanged: () => void }) {
+  const { coupon, apply: applyCoupon, clear: clearCoupon } = useCoupon();
   const [g, setG] = useState<G | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -64,11 +67,11 @@ export function Group({ onPlans, onChanged }: { onPlans: () => void; onChanged: 
     return () => clearInterval(id);
   }, [waitingPay, onChanged, g]);
 
-  async function pay(product: string, method: "recorrente" | "unico") {
+  async function pay(product: string, method: "recorrente" | "unico", couponCode: string | null = null) {
     setBusy(true);
     setMsg(null);
     try {
-      await startCheckout(product, method);
+      await startCheckout(product, method, couponCode);
       setWaitingPay(true);
       setMsg({ ok: true, text: "Abrimos o pagamento no navegador. Assim que o pagamento for aprovado, o grupo é ativado aqui sozinho." });
     } catch (e) {
@@ -237,6 +240,7 @@ export function Group({ onPlans, onChanged }: { onPlans: () => void; onChanged: 
             const sz = GROUP_SIZES.find((x) => x.people === g.size)!;
             const price = GROUP_PRICES[g.plan][sz.id][period];
             const product = `${g.plan}_${sz.id}_${period}`;
+            const final = couponPrice(coupon, "plano", price);
             return (
               <section className="card activateCard" aria-labelledby="g-pay">
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -258,13 +262,11 @@ export function Group({ onPlans, onChanged }: { onPlans: () => void; onChanged: 
                       Anual
                     </button>
                   </div>
-                  <span>
-                    <span className="price" style={{ fontSize: 26 }}>{brl(price)}</span>
-                    <span className="muted small"> /{period === "mensal" ? "mês" : "ano"} · {brl(price / g.size)} por pessoa</span>
-                  </span>
+                  <Price price={price} final={final} size={26} suffix={`/${period === "mensal" ? "mês" : "ano"} · ${brl((final ?? price) / g.size)} por pessoa`} />
                 </div>
+                <CouponBox coupon={coupon} onApply={applyCoupon} onClear={clearCoupon} />
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn primary" disabled={busy} onClick={() => pay(product, "unico")}>
+                  <button className="btn primary" disabled={busy} onClick={() => pay(product, "unico", final !== null ? coupon?.code : null)}>
                     {g.status === "pending" ? (period === "mensal" ? "Ativar 1 mês" : "Ativar 12 meses") : period === "mensal" ? "Renovar +1 mês" : "Renovar +12 meses"} · Pix ou cartão
                   </button>
                   {waitingPay && (

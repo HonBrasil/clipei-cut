@@ -77,8 +77,8 @@ async function callFn(name: string, body: unknown): Promise<any> {
 }
 
 /** Abre o link de pagamento da InfinitePay (Pix ou cartão) no navegador. */
-export async function startCheckout(product: string, method: "recorrente" | "unico"): Promise<void> {
-  const { url } = await callFn("checkout", { product, method });
+export async function startCheckout(product: string, method: "recorrente" | "unico", coupon?: string | null): Promise<void> {
+  const { url } = await callFn("checkout", { product, method, ...(coupon ? { coupon } : {}) });
   if (!url) throw new Error("Não recebemos o link de pagamento. Tente de novo.");
   await openUrl(url);
 }

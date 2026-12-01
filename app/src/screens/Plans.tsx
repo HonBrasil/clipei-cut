@@ -5,6 +5,8 @@ import { fmtHours } from "../lib/format";
 import { GROUP_PRICES, GROUP_SIZES, type GroupPlan } from "../lib/groups";
 import { fetchReferral } from "../lib/referral";
 import { fetchGroup } from "../lib/groups";
+import { couponPrice, useCoupon } from "../lib/coupons";
+import { CouponBox, Price } from "../components/CouponBox";
 
 type Period = "mensal" | "anual";
 
@@ -24,6 +26,9 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
       .then((r) => setFollowerOff(r.followerDiscount ?? 0))
       .catch(() => {});
   }, []);
+  const { coupon, apply, clear } = useCoupon();
+  /** Preço final com cupom (se valer) — o desconto de seguidor é mostrado à parte e não soma. */
+  const withCoupon = (kind: "plano" | "horas", price: number) => couponPrice(coupon, kind, price);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "wait"; text: string } | null>(null);
   const before = useRef<string>("");
@@ -46,11 +51,11 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
   }
   useEffect(() => () => void (poll.current && clearInterval(poll.current)), []);
 
-  async function buy(product: string, method: "recorrente" | "unico") {
+  async function buy(product: string, method: "recorrente" | "unico", final: number | null = null) {
     setBusy(`${product}:${method}`);
     setMsg(null);
     try {
-      await startCheckout(product, method);
+      await startCheckout(product, method, final !== null ? coupon?.code : null);
       setMsg({ kind: "wait", text: "Abrimos o pagamento no seu navegador. Pague com Pix ou cartão. Assim que for aprovado, o plano é liberado aqui automaticamente." });
       watchForPayment();
     } catch (e) {
@@ -103,9 +108,11 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
       {msg && <div className={msg.kind === "error" ? "error" : "note"}>{msg.text}</div>}
       {followerOff > 0 && (
         <div className="okMsg">
-          🎁 Você entrou com o cupom de um criador: <b>{followerOff}% OFF no primeiro pagamento</b> de qualquer plano. O desconto já vem aplicado na tela de pagamento.
+          🎁 Você entrou com o cupom de um criador: <b>{followerOff}% OFF no primeiro pagamento</b> de qualquer plano. O desconto já vem aplicado na tela de pagamento.{coupon && " Se você usar um cupom também, vale o desconto maior (eles não somam)."}
         </div>
       )}
+
+      <CouponBox coupon={coupon} onApply={apply} onClear={clear} />
 
       <div className="planKinds" role="tablist" aria-label="Tipo de plano">
         <button role="tab" aria-selected={kind === "individual"} className={kind === "individual" ? "on" : ""} onClick={() => setKind("individual")}>
@@ -135,6 +142,7 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
               const price = GROUP_PRICES[gPlan][g.id][period];
               const full = (period === "mensal" ? PLAN_INFO[gPlan].monthly : PLAN_INFO[gPlan].yearly) * g.people;
               const product = `${gPlan}_${g.id}_${period}`;
+              const final = withCoupon("plano", price);
               return (
                 <article key={g.id} className={`planCard ${g.id === "trio" ? "featured" : ""}`}>
                   {g.id === "trio" && <span className="ribbon">Melhor custo</span>}
@@ -148,12 +156,9 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
                       ))}
                     </span>
                   </div>
-                  <div>
-                    <span className="price">{brl(price)}</span>
-                    <span className="muted small"> /{period === "mensal" ? "mês" : "ano"}</span>
-                  </div>
+                  <Price price={price} final={final} suffix={`/${period === "mensal" ? "mês" : "ano"}`} />
                   <span className="small" style={{ color: "#4ade80", fontWeight: 700, minHeight: 18 }}>
-                    {brl(price / g.people)} por pessoa · economia de {brl(full - price)}
+                    {brl((final ?? price) / g.people)} por pessoa · economia de {brl(full - (final ?? price))}
                   </span>
                   <ul className="perks">
                     <li>
@@ -170,7 +175,7 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
                     </li>
                   </ul>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: "auto" }}>
-                    <button className="btn primary" disabled={!!busy} onClick={() => buy(product, "unico")}>
+                    <button className="btn primary" disabled={!!busy} onClick={() => buy(product, "unico", final)}>
                       {busy === `${product}:unico` ? "Abrindo…" : period === "mensal" ? "Assinar 1 mês" : "Assinar 12 meses"}
                     </button>
                     <span className="muted" style={{ fontSize: 12, textAlign: "center" }}>
@@ -199,18 +204,18 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
           const price = period === "mensal" ? p.monthly : p.yearly;
           const current = account?.plan === id;
           const product = `${id}_${period}`;
+          const final = withCoupon("plano", price);
           return (
             <article key={id} className={`planCard ${id === "pro" ? "featured" : ""} ${current ? "current" : ""}`}>
               {id === "pro" && <span className="ribbon">Mais escolhido</span>}
               <h2 className="sub" style={{ fontSize: 22 }}>
                 {p.name}
               </h2>
-              <div>
-                <span className="price">{brl(price)}</span>
-                <span className="muted small"> /{period === "mensal" ? "mês" : "ano"}</span>
-              </div>
+              <Price price={price} final={final} suffix={`/${period === "mensal" ? "mês" : "ano"}`} />
               <span className="muted small" style={{ minHeight: 18 }}>
-                {period === "anual" ? `Equivale a ${brl(price / 12)}/mês · economize ${brl(p.monthly * 12 - price)}` : `Só ${brl(price / p.hours)} por hora de vídeo`}
+                {period === "anual"
+                  ? `Equivale a ${brl((final ?? price) / 12)}/mês · economize ${brl(p.monthly * 12 - (final ?? price))}`
+                  : `Só ${brl((final ?? price) / p.hours)} por hora de vídeo`}
               </span>
               <ul className="perks">
                 {p.perks.map((k) => (
@@ -225,7 +230,7 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
                     Você é dono de um grupo · renove em Meu grupo
                   </button>
                 ) : (
-                <button className="btn primary" disabled={!!busy} onClick={() => buy(product, "unico")}>
+                <button className="btn primary" disabled={!!busy} onClick={() => buy(product, "unico", final)}>
                   {busy === `${product}:unico` ? "Abrindo…" : current ? (period === "mensal" ? "Renovar +1 mês" : "Renovar +12 meses") : period === "mensal" ? "Assinar 1 mês" : "Assinar 12 meses"}
                 </button>
                 )}
@@ -251,10 +256,8 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
           {HOUR_PACKS.map((h) => (
             <div key={h.id} className="pack">
               <b style={{ fontSize: 18 }}>+{h.hours} horas</b>
-              <span className="price" style={{ fontSize: 22 }}>
-                {brl(h.price)}
-              </span>
-              <button className="btn primary" disabled={!!busy} onClick={() => buy(h.id, "unico")}>
+              <Price price={h.price} final={withCoupon("horas", h.price)} size={22} />
+              <button className="btn primary" disabled={!!busy} onClick={() => buy(h.id, "unico", withCoupon("horas", h.price))}>
                 {busy === `${h.id}:unico` ? "Abrindo…" : "Comprar"}
               </button>
             </div>

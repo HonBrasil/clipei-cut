@@ -70,6 +70,10 @@ Deno.serve(async (req) => {
     .from("checkout_orders")
     .update({ status: "paid", paid_at: new Date().toISOString(), transaction_nsu: transactionNsu, capture_method: check.capture_method ?? null })
     .eq("order_nsu", orderNsu);
+  if (applied && order.coupon) {
+    const { error: e3 } = await db.rpc("redeem_coupon", { p_code: order.coupon, p_user: order.user_id, p_order: orderNsu, p_off: order.coupon_off ?? 0 });
+    if (e3) console.error("redeem_coupon", e3);
+  }
   if (applied) {
     const { error: e2 } = await db.rpc("grant_referral_reward", { p_user: order.user_id, p_payment_id: `ip_${transactionNsu}` });
     if (e2) console.error("grant_referral_reward", e2);

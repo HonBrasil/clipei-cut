@@ -4,8 +4,17 @@ import { admin, corsHeaders, env, fail, json, requireUser } from "../_shared/com
 import { CATALOG, discounted, makeRef } from "../_shared/catalog.ts";
 import { mp } from "../_shared/mp.ts";
 import { createLink } from "../_shared/infinitepay.ts";
+import { couponPrice, type CouponRule } from "../_shared/coupon.ts";
 
 const BACK_URL = Deno.env.get("CHECKOUT_BACK_URL") ?? "https://clipeistudiodigital.com.br/clipei-cut/";
+
+const COUPON_ERR: Record<string, string> = {
+  nao_encontrado: "Cupom não encontrado. Confira se digitou certinho.",
+  expirado: "Esse cupom já venceu.",
+  esgotado: "Esse cupom já foi usado o máximo de vezes.",
+  ja_usado: "Você já usou esse cupom.",
+  so_primeira_compra: "Esse cupom é só para a primeira compra.",
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -30,13 +39,36 @@ Deno.serve(async (req) => {
     const { data: d } = await db.rpc("follower_discount", { p_user: user.id });
     discount = Math.max(0, Math.min(50, Number(d) || 0));
   }
-  const price = discount ? discounted(product.price, discount) : product.price;
+  let price = discount ? discounted(product.price, discount) : product.price;
+  let title = discount ? `${product.title} (${discount}% OFF)` : product.title;
+
+  // Cupom de promoção: vale o que deixar mais barato (não soma com o desconto de seguidor)
+  let coupon: string | null = null;
+  let couponOff = 0;
+  const code = String(body.coupon ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+  if (code) {
+    const { data: chk, error: ce } = await db.rpc("coupon_check", { p_user: user.id, p_code: code });
+    if (ce) {
+      console.error("coupon_check", ce);
+      return fail("cupom", "Não consegui conferir o cupom agora. Tente de novo.", 500);
+    }
+    if (!chk?.ok) return fail("cupom", COUPON_ERR[chk?.reason as string] ?? "Cupom inválido.");
+    const withCoupon = couponPrice(chk as CouponRule, product);
+    if (withCoupon === null) return fail("cupom", "Esse cupom não vale para este produto.");
+    if (withCoupon < price) {
+      couponOff = Math.round((product.price - withCoupon) * 100) / 100;
+      price = withCoupon;
+      coupon = chk.code;
+      discount = 0;
+      title = `${product.title} (cupom ${chk.code})`;
+    }
+  }
   const cents = Math.round(price * 100);
-  const title = discount ? `${product.title} (${discount}% OFF)` : product.title;
   const orderNsu = `cc-${crypto.randomUUID()}`;
 
   // Reserva: enquanto a InfinitePay não estiver configurada, usa o Mercado Pago (pagamento avulso)
   if (!Deno.env.get("INFINITEPAY_HANDLE")) {
+    if (coupon) return fail("cupom", "Cupons ainda não estão disponíveis neste meio de pagamento.");
     try {
       const pref = await mp<{ init_point: string }>("/checkout/preferences", {
         method: "POST",
@@ -64,6 +96,8 @@ Deno.serve(async (req) => {
     product: product.id,
     amount_cents: cents,
     discount_pct: discount,
+    coupon,
+    coupon_off: couponOff,
   });
   if (e1) {
     console.error("pedido", e1);

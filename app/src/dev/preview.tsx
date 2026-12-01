@@ -24,6 +24,7 @@ import { Creator } from "../screens/Creator";
 import { Group } from "../screens/Group";
 import type { Project } from "../lib/types";
 import { Analysis } from "../screens/Analysis";
+import { AdminCoupons } from "../screens/AdminCoupons";
 import { useState } from "react";
 
 /** Quadro falso (jogo + webcam no canto) para testar o editor de áreas. */
@@ -97,6 +98,7 @@ createRoot(document.getElementById("root")!).render(
       <Sidebar screen={s} credits={acc.totalSeconds} account={acc} onNavigate={(n) => (location.search = `?s=${n}`)} onLogout={() => {}} />
       <main className="main">
         {s === ("analysis" as Screen) && <AnalysisDemo />}
+        {s === ("cupons" as Screen) && <AdminCoupons />}
         {s === "home" && <Home online credits={acc.totalSeconds} paid trialBlocked={false} onPlans={() => {}} onStart={() => {}} />}
         {s === "clips" && <Clips project={DEMO} paid onChange={() => {}} onBack={() => {}} onPlans={() => {}} />}
         {s === "brand" && <Brand paid onPlans={() => {}} />}

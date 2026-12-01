@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { brl } from "../lib/account";
 import { AdminUsers, UserDrawer } from "./AdminUsers";
 import { AdminCreators } from "./AdminCreators";
+import { AdminCoupons } from "./AdminCoupons";
 import { PaymentTest } from "../components/PaymentTest";
 
 type Stats = {
@@ -31,7 +32,7 @@ export function Admin() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"geral" | "usuarios" | "criadores">("geral");
+  const [view, setView] = useState<"geral" | "usuarios" | "criadores" | "cupons">("geral");
   const [openUser, setOpenUser] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -95,10 +96,14 @@ export function Admin() {
         <button role="tab" aria-selected={view === "criadores"} className={view === "criadores" ? "on" : ""} onClick={() => setView("criadores")}>
           Criadores
         </button>
+        <button role="tab" aria-selected={view === "cupons"} className={view === "cupons" ? "on" : ""} onClick={() => setView("cupons")}>
+          Cupons
+        </button>
       </div>
 
       {view === "usuarios" && <AdminUsers onOpen={setOpenUser} />}
       {view === "criadores" && <AdminCreators onOpen={setOpenUser} />}
+      {view === "cupons" && <AdminCoupons />}
       {openUser && <UserDrawer userId={openUser} onClose={() => setOpenUser(null)} onChanged={() => setStatsStale(true)} />}
 
       {view === "geral" && <PaymentTest />}
