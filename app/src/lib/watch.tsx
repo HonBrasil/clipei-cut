@@ -151,6 +151,7 @@ export function WatchProvider(props: {
         layout: "cam-top",
       },
       {
+        hudAreas: s.hudAreas,
         language: s.language,
         perHour: { poucos: 4, equilibrado: 8, muitos: 14 }[s.clipsAmount],
         paid: live.current.paid,

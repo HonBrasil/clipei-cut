@@ -5,7 +5,7 @@ import { join } from "@tauri-apps/api/path";
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { run, workDir } from "./ffmpeg";
 import { authHeaders, fnUrl, parse } from "./ai";
-import type { GameCategory, GameEvent, VideoInfo } from "./types";
+import type { GameCategory, GameEvent, GameStats, VideoInfo } from "./types";
 
 export const GAME_CATS: Array<{ id: GameCategory; label: string; icon: string; hint: string }> = [
   { id: "fps", label: "FPS", icon: "🎯", hint: "Valorant, CS2, CoD, Overwatch" },
@@ -27,7 +27,17 @@ export const usesNick = (c: GameCategory | undefined) => c === "fps" || c === "b
  * Canto do HUD que ganha zoom em cada categoria (frações do quadro). O recorte tem a mesma
  * proporção do vídeo: s = fração da largura e da altura.
  */
-export const HUD: Record<GameCategory, { x: number; y: number; s: number; weight: number }> = {
+export type HudBox = { x: number; y: number; s: number };
+
+/** Recorte do FFmpeg para a área do HUD (sempre dentro do quadro, sem notação científica). */
+function cropExpr(h: HudBox): string {
+  const s = Math.min(1, Math.max(0.1, h.s));
+  const x = Math.min(1 - s, Math.max(0, h.x));
+  const y = Math.min(1 - s, Math.max(0, h.y));
+  const f = (n: number) => n.toFixed(4);
+  return `iw*${f(s)}:ih*${f(s)}:iw*${f(x)}:ih*${f(y)}`;
+}
+export const HUD: Record<GameCategory, HudBox & { weight: number }> = {
   fps: { x: 0.7, y: 0, s: 0.3, weight: 1.3 }, // kill feed
   br: { x: 0.7, y: 0, s: 0.3, weight: 1.1 }, // contador de abates / vivos / kill feed
   moba: { x: 0.7, y: 0.1, s: 0.3, weight: 1.1 }, // kill feed e placar
@@ -95,12 +105,11 @@ export async function audioEnergy(video: VideoInfo, onProgress: (p: number) => v
 // (ex.: entrada nova no kill feed, placar mudando).
 export type SceneInfo = { cuts: Array<{ t: number; s: number }>; hud: Array<{ t: number; s: number }> };
 
-export async function sceneChanges(video: VideoInfo, cat: GameCategory, onProgress: (p: number) => void = () => {}): Promise<SceneInfo> {
-  const h = HUD[cat];
+export async function sceneChanges(video: VideoInfo, h: HudBox, onProgress: (p: number) => void = () => {}): Promise<SceneInfo> {
   const graph =
     `[0:v]split=2[f][h];` +
     `[f]scale=160:-2,select='gte(scene,0)',metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater:file=-[o];` +
-    `[h]crop=iw*${h.s}:ih*${h.s}:iw*${h.x}:ih*${h.y},scale=192:-2,select='gte(scene,0)',metadata=mode=add:key=hud:value=1,metadata=mode=print:file=-,nullsink`;
+    `[h]crop=${cropExpr(h)},scale=192:-2,select='gte(scene,0)',metadata=mode=add:key=hud:value=1,metadata=mode=print:file=-,nullsink`;
   const lines = await streamFfmpeg(
     ["-skip_frame", "nokey", "-i", video.path, "-an", "-sn", "-filter_complex", graph, "-map", "[o]", "-f", "null", "-"],
     video.duration,
@@ -208,21 +217,20 @@ export function pickCandidates(energy: number[], scenes: SceneInfo, duration: nu
 // │   tela no momento (t)    ├─────────────┤
 // │                          │HUD 2 s DEPOIS│
 // ├────────┬────────┬────────┴─────────────┤
-// │ t − 2s │ t + 2s │ t + 4s │
-// └────────┴────────┴────────┘
+// │ t − 2s │ t + 2s │ topo central +2s (zoom) │
+// └────────┴────────┴────────┘   ← avisos grandes (multikill, objetivo, vitória)
 // O zoom no HUD deixa o kill feed/placar legível, e antes × depois mostra o que apareceu de novo.
-async function sheet(video: VideoInfo, t: number, cat: GameCategory, dir: string, i: number): Promise<string | null> {
+async function sheet(video: VideoInfo, t: number, h: HudBox, dir: string, i: number): Promise<string | null> {
   const file = `cand_${i}.jpg`;
   const end = Math.max(0, video.duration - 0.5);
-  const at = [t - 2, t, t + 2, t + 4].map((x) => Math.min(end, Math.max(0, x)));
-  const h = HUD[cat];
+  const at = [t - 2, t, t + 2].map((x) => Math.min(end, Math.max(0, x)));
   const fit = (w: number, hh: number) => `scale=${w}:${hh}:force_original_aspect_ratio=decrease,pad=${w}:${hh}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
-  const roi = `crop=iw*${h.s}:ih*${h.s}:iw*${h.x}:ih*${h.y},${fit(426, 240)}`;
+  const roi = `crop=${cropExpr(h)},${fit(426, 240)}`;
   const graph =
     `[0:v]split=2[p0a][p0b];[p0a]${roi}[ra];[p0b]${fit(426, 240)}[s0];` +
     `[1:v]${fit(854, 480)}[main];` +
-    `[2:v]split=2[p2a][p2b];[p2a]${roi}[rb];[p2b]${fit(426, 240)}[s2];` +
-    `[3:v]${fit(426, 240)}[s3];` +
+    `[2:v]split=3[p2a][p2b][p2c];[p2a]${roi}[rb];[p2b]${fit(426, 240)}[s2];` +
+    `[p2c]crop=iw*0.4:ih*0.4:iw*0.3:0,${fit(426, 240)}[s3];` +
     `[main][ra][rb][s0][s2][s3]xstack=inputs=6:layout=0_0|854_0|854_240|0_480|426_480|852_480:fill=black[v]`;
   const args = ["-y", "-hide_banner", "-loglevel", "error"];
   for (const x of at) args.push("-ss", x.toFixed(2), "-i", video.path);
@@ -241,8 +249,17 @@ async function toBase64(path: string): Promise<string> {
 }
 
 // ---------- Tudo junto ----------
-export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgress?: (p: number) => void, nick = ""): Promise<GameEvent[]> {
-  if (!isGame(cat)) return [];
+export type DetectResult = { events: GameEvent[]; stats: GameStats };
+
+export async function detectPlays(
+  video: VideoInfo,
+  cat: GameCategory,
+  onProgress?: (p: number) => void,
+  opts: { nick?: string; hud?: HudBox | null } = {},
+): Promise<DetectResult> {
+  const stats: GameStats = { cands: 0, analyzed: 0, failed: 0, custom: !!opts.hud };
+  if (!isGame(cat)) return { events: [], stats };
+  const hud = opts.hud ?? HUD[cat];
   // Etapa local (no PC): 0–40% da barra
   let pa = 0;
   let pv = 0;
@@ -250,11 +267,12 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
   local();
   const [energy, scenes] = await Promise.all([
     audioEnergy(video, (p) => ((pa = p), local())).catch(() => []),
-    sceneChanges(video, cat, (p) => ((pv = p), local())).catch((): SceneInfo => ({ cuts: [], hud: [] })),
+    sceneChanges(video, hud, (p) => ((pv = p), local())).catch((): SceneInfo => ({ cuts: [], hud: [] })),
   ]);
   onProgress?.(0.4);
   const cands = pickCandidates(energy, scenes, video.duration, cat);
-  if (!cands.length) return [];
+  stats.cands = cands.length;
+  if (!cands.length) return { events: [], stats };
 
   const dir = await workDir("gameplay");
   const events: GameEvent[] = [];
@@ -263,25 +281,34 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
     const group = cands.slice(b, b + BATCH);
     const frames: Array<{ t: number; img: string }> = [];
     for (let k = 0; k < group.length; k++) {
-      const p = await sheet(video, group[k], cat, dir, b + k);
-      if (p) frames.push({ t: group[k], img: await toBase64(p) });
+      try {
+        const p = await sheet(video, group[k], hud, dir, b + k);
+        if (p) frames.push({ t: group[k], img: await toBase64(p) });
+        else stats.failed++;
+      } catch (e) {
+        stats.failed++;
+        stats.error ??= `Imagem: ${e instanceof Error ? e.message : String(e)}`;
+      }
     }
     if (frames.length) {
       try {
         const res = await fetch(fnUrl("vision"), {
           method: "POST",
           headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-          body: JSON.stringify({ category: cat, frames, nick: nick.trim().slice(0, 32) }),
+          body: JSON.stringify({ category: cat, frames, nick: (opts.nick ?? "").trim().slice(0, 32), customHud: !!opts.hud }),
         });
         const data = (await parse(res)) as { events: GameEvent[] };
         events.push(...(data.events ?? []));
+        stats.analyzed += frames.length;
       } catch (e) {
-        // limite diário ou falha: segue só com a fala
+        stats.failed += frames.length;
+        stats.error ??= e instanceof Error ? e.message : String(e);
         console.warn("visão", e);
+        // limite diário: não adianta continuar
         if (String(e).includes("limite")) break;
       }
     }
     onProgress?.(0.4 + 0.6 * Math.min(1, (b + BATCH) / cands.length));
   }
-  return events.filter((e) => e.score >= 40).sort((a, b) => a.t - b.t);
+  return { events: events.filter((e) => e.score >= 40).sort((a, b) => a.t - b.t), stats };
 }

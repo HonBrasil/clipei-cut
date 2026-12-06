@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 
 import { Icon } from "../components/Icon";
 import { extractAudioChunks, extractFrames } from "../lib/ffmpeg";
 import { detectWebcam } from "../lib/detect";
-import { ApiError, findClips, transcribe } from "../lib/ai";
-import { detectPlays, isGame } from "../lib/gameplay";
+import { ApiError, clipsFromEvents, findClips, transcribe } from "../lib/ai";
+import { detectPlays, HUD, isGame, type HudBox } from "../lib/gameplay";
 import { fmtTime } from "../lib/format";
-import type { Layout, Project, Rect } from "../lib/types";
+import type { GameEvent, GameStats, Layout, Project, Rect } from "../lib/types";
 import { useSettings } from "../lib/settings";
 import { GAME_ASPECT, gameArea } from "../lib/area";
 import { openSupport } from "../lib/support";
@@ -31,7 +31,7 @@ export function Analysis(props: {
   onDone: () => void;
 }) {
   const { project, online, paid, onChange, onCredits, onBack, onDone } = props;
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const { video } = project;
   const [steps, setSteps] = useState<Record<StepId, StepState>>({
     detect: { status: "wait" },
@@ -99,13 +99,16 @@ export function Analysis(props: {
         let events = project.gameEvents;
         if (isGame(project.prefs.category) && !events) {
           set("gameplay", { status: "doing", pct: 0 });
-          events = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct }), project.prefs.nick ?? "").catch((e) => {
+          const r = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct }), {
+            nick: project.prefs.nick ?? "",
+            hud: hudRef.current,
+          }).catch((e) => {
             console.warn("jogadas", e);
-            return [];
+            return { events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } as GameStats };
           });
           if (cancelled) return;
-          const ev = events;
-          onChange((p) => ({ ...p, gameEvents: ev }));
+          events = r.events;
+          onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats }));
         }
         set("gameplay", { status: "done" });
         if (transcript.words.length < 20 && !(events ?? []).some((e) => e.score >= 60)) {
@@ -141,6 +144,34 @@ export function Analysis(props: {
 
   const ready = Boolean(project.clips);
   const layout = project.layout ?? "cam-top";
+  // Onde aparecem os avisos de abate (por tipo de jogo; o app lembra para os próximos vídeos)
+  const cat = project.prefs.category;
+  const gameMode = isGame(cat) && layout !== "podcast";
+  const hudSaved = cat ? settings.hudAreas?.[cat] ?? null : null;
+  const hudBox = cat ? hudSaved ?? HUD[cat] : null;
+  const hudRef = useRef<HudBox | null>(hudSaved);
+  hudRef.current = hudSaved;
+  const [redo, setRedo] = useState<{ busy: boolean; pct: number; msg: string | null }>({ busy: false, pct: 0, msg: null });
+
+  async function redoPlays() {
+    if (!cat || !project.transcript) return;
+    setRedo({ busy: true, pct: 0, msg: null });
+    try {
+      const r = await detectPlays(video, cat, (pct) => setRedo((x) => ({ ...x, pct })), { nick: project.prefs.nick ?? "", hud: hudRef.current });
+      const current = project.clips ?? [];
+      const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55);
+      onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats, clips: [...(p.clips ?? []), ...novos] }));
+      setRedo({
+        busy: false,
+        pct: 1,
+        msg: r.stats.analyzed === 0 && r.stats.error
+          ? `Não deu para analisar: ${r.stats.error}`
+          : `${r.events.length} jogada${r.events.length === 1 ? "" : "s"} vista${r.events.length === 1 ? "" : "s"} · ${novos.length} clipe${novos.length === 1 ? "" : "s"} novo${novos.length === 1 ? "" : "s"}`,
+      });
+    } catch (e) {
+      setRedo({ busy: false, pct: 0, msg: e instanceof Error ? e.message : String(e) });
+    }
+  }
   const gameAspect = layout === "cam-top" || layout === "game-only" ? GAME_ASPECT[layout] : undefined;
 
   return (
@@ -175,6 +206,17 @@ export function Analysis(props: {
                       ...(layout === "cam-top" && project.webcam
                         ? [{ id: "webcam", rect: project.webcam, label: `📷 Webcam${confidence > 0 ? ` · ${Math.round(confidence * 100)}%` : ""}`, kind: "" }]
                         : []),
+                      ...(gameMode && hudBox
+                        ? [
+                            {
+                              id: "hud",
+                              rect: { x: hudBox.x * video.width, y: hudBox.y * video.height, w: hudBox.s * video.width, h: hudBox.s * video.height },
+                              label: "🔔 Avisos de abate",
+                              aspect: video.width / video.height,
+                              kind: "hud",
+                            },
+                          ]
+                        : []),
                     ]
               }
               onRect={(id, r) =>
@@ -185,9 +227,16 @@ export function Analysis(props: {
                       ? { ...p, speakers: [p.speakers[0], r] as [Rect, Rect] }
                       : id === "game"
                         ? { ...p, game: r }
-                        : { ...p, webcam: r },
+                        : id === "hud"
+                          ? p
+                          : { ...p, webcam: r },
                 )
               }
+              onRectSide={(id, r) => {
+                if (id !== "hud" || !cat) return;
+                const box = { x: r.x / video.width, y: r.y / video.height, s: Math.max(0.12, Math.min(1, r.w / video.width)) };
+                update({ hudAreas: { ...(settings.hudAreas ?? {}), [cat]: box } });
+              }}
             />
           ) : (
             <div className="frame" style={{ aspectRatio: `${video.width} / ${video.height}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -238,6 +287,41 @@ export function Analysis(props: {
               <OutputPreview frameUrl={project.frameUrl} W={video.width} H={video.height} layout={layout} webcam={project.webcam ?? null} game={project.game ?? null} />
             )}
           </div>
+          {gameMode && cat && (
+            <div className="hudHelp">
+              <span className="small">
+                <b>🔔 Avisos de abate:</b> arraste o quadro amarelo para onde o jogo mostra as mortes (kill feed, mensagens de abate). A IA dá zoom nessa área. O app lembra a posição para os próximos vídeos desse tipo.
+                {hudSaved && (
+                  <>
+                    {" "}
+                    <button className="linkBtn small" onClick={() => update({ hudAreas: { ...(settings.hudAreas ?? {}), [cat]: undefined } })}>
+                      Voltar ao padrão
+                    </button>
+                  </>
+                )}
+              </span>
+              {project.gameStats && (
+                <span className="small muted" role="status">
+                  Última busca: {project.gameStats.analyzed} de {project.gameStats.cands} momentos analisados pela IA · {project.gameEvents?.length ?? 0} jogada
+                  {(project.gameEvents?.length ?? 0) === 1 ? "" : "s"}
+                  {project.gameStats.failed > 0 && (
+                    <span style={{ color: "var(--red-text)" }}>
+                      {" "}
+                      · {project.gameStats.failed} falharam{project.gameStats.error ? ` (${project.gameStats.error})` : ""}
+                    </span>
+                  )}
+                </span>
+              )}
+              {alreadyDone && project.transcript && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button className="btn" disabled={redo.busy || !online} onClick={redoPlays}>
+                    {redo.busy ? `Procurando jogadas… ${Math.round(redo.pct * 100)}%` : "🔎 Procurar jogadas de novo"}
+                  </button>
+                  {redo.msg && <span className="small">{redo.msg}</span>}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="card" style={{ flex: "2 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 18 }} aria-label="Progresso e formato">
@@ -326,8 +410,15 @@ function LayoutBtn(props: { id: Layout; cur: Layout; name: string; desc: string;
 type EditBox = { id: string; rect: Rect; label: string; aspect?: number; kind?: string };
 
 /** Imagem do vídeo com os quadros (webcam, jogo, pessoas) arrastáveis/redimensionáveis. */
-function CamEditor(props: { frameUrl: string; video: { w: number; h: number }; boxes: EditBox[]; onRect: (id: string, r: Rect) => void }) {
-  const { frameUrl, video, boxes, onRect } = props;
+function CamEditor(props: {
+  frameUrl: string;
+  video: { w: number; h: number };
+  boxes: EditBox[];
+  onRect: (id: string, r: Rect) => void;
+  onRectSide?: (id: string, r: Rect) => void; // quadros que não fazem parte do projeto (ex.: avisos de abate)
+}) {
+  const { frameUrl, video, boxes } = props;
+  const onRect = (id: string, r: Rect) => (id === "hud" ? props.onRectSide?.(id, r) : props.onRect(id, r));
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ b: EditBox; mode: "move" | "resize"; sx: number; sy: number } | null>(null);
 

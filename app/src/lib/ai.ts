@@ -147,23 +147,7 @@ export async function findClips(
     onProgress?.((i + 1) / windows.length);
   }
   // Jogadas fortes vistas na tela que nenhum clipe pegou (ex.: gameplay sem fala) viram clipes também
-  const target = (prefs.minSec + prefs.maxSec) / 2;
-  for (const ev of [...(opts.events ?? [])].filter((e) => e.score >= 70).sort((a, b) => b.score - a.score)) {
-    if ([...all, ...exclude].some((o) => ev.t >= o.start - 2 && ev.t <= o.end + 2)) continue;
-    const start = Math.max(0, ev.t - target * 0.6);
-    const c = snapToWords({ start, end: start + target }, t.words);
-    if ([...all, ...exclude].some((o) => c.start < o.end - 2 && c.end > o.start + 2)) continue;
-    const label = ev.label || ev.type;
-    all.push({
-      ...c,
-      id: `${Math.round(c.start * 10)}`,
-      title: label.charAt(0).toUpperCase() + label.slice(1),
-      score: Math.min(99, ev.score),
-      reason: `🎮 ${ev.type}`,
-      hook: "",
-      game: { type: ev.type, label: ev.label, score: ev.score },
-    });
-  }
+  all.push(...clipsFromEvents(opts.events ?? [], prefs, t, [...all, ...exclude], 70));
   const sorted = all.sort((a, b) => b.score - a.score);
   // Plano Grátis: no máximo 3 clipes; quantidade escolhida: corta no número pedido
   return sorted.slice(0, opts.paid ? (count ?? 200) : 3);
@@ -202,4 +186,28 @@ export async function generatePost(clip: Clip, words: Word[]): Promise<PostCopy>
     body: JSON.stringify({ text, title: clip.title }),
   });
   return parse(res);
+}
+
+/** Clipes a partir de jogadas vistas na tela (sem chamar a IA de texto de novo). */
+export function clipsFromEvents(events: GameEvent[], prefs: Prefs, t: Transcript, taken: Array<{ start: number; end: number }>, minScore: number): Clip[] {
+  const out: Clip[] = [];
+  const target = (prefs.minSec + prefs.maxSec) / 2;
+  for (const ev of [...events].filter((e) => e.score >= minScore).sort((a, b) => b.score - a.score)) {
+    const busy = [...taken, ...out];
+    if (busy.some((o) => ev.t >= o.start - 2 && ev.t <= o.end + 2)) continue;
+    const start = Math.max(0, ev.t - target * 0.6);
+    const c = snapToWords({ start, end: start + target }, t.words);
+    if (busy.some((o) => c.start < o.end - 2 && c.end > o.start + 2)) continue;
+    const label = ev.label || ev.type;
+    out.push({
+      ...c,
+      id: `${Math.round(c.start * 10)}`,
+      title: label.charAt(0).toUpperCase() + label.slice(1),
+      score: Math.min(99, ev.score),
+      reason: `🎮 ${ev.type}`,
+      hook: "",
+      game: { type: ev.type, label: ev.label, score: ev.score },
+    });
+  }
+  return out;
 }

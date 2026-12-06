@@ -5,7 +5,7 @@ import { extractAudioChunks, extractFrames } from "./ffmpeg";
 import { findClips, transcribe } from "./ai";
 import { detectPlays, isGame } from "./gameplay";
 import { saveProject } from "./projects";
-import type { Project } from "./types";
+import type { GameEvent, Project } from "./types";
 
 export type PipelineStep = "detect" | "audio" | "transcribe" | "gameplay" | "ai";
 export const PIPELINE_LABEL: Record<PipelineStep, string> = {
@@ -24,6 +24,7 @@ export async function analyzeInBackground(
     paid: boolean;
     onProgress: (step: PipelineStep, pct: number) => void;
     onCredits: (seconds: number) => void;
+    hudAreas?: Partial<Record<string, { x: number; y: number; s: number }>>;
   },
 ): Promise<Project> {
   let p = start;
@@ -51,11 +52,15 @@ export async function analyzeInBackground(
   const transcript = await transcribe(chunks, opts.language, (pct) => opts.onProgress("transcribe", pct), opts.onCredits);
   await save({ ...p, transcript });
 
-  let events: import("./types").GameEvent[] = [];
+  let events: GameEvent[] = [];
   if (isGame(p.prefs.category)) {
     opts.onProgress("gameplay", 0);
-    events = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct), p.prefs.nick ?? "").catch(() => []);
-    await save({ ...p, gameEvents: events });
+    const r = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct), {
+      nick: p.prefs.nick ?? "",
+      hud: opts.hudAreas?.[p.prefs.category!] ?? null,
+    }).catch((e) => ({ events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } }));
+    events = r.events;
+    await save({ ...p, gameEvents: events, gameStats: r.stats });
   }
   if (transcript.words.length < 20 && !events.some((e) => e.score >= 60)) throw new Error("Quase não há fala nesse vídeo.");
 

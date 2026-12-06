@@ -68,6 +68,8 @@ export type Prefs = {
 
 export type GameCategory = "fps" | "br" | "moba" | "esportes" | "luta" | "terror" | "outros" | "conversa";
 /** Jogada vista na tela pela IA (tempo no vídeo original). */
+/** Diagnóstico da busca de jogadas (para mostrar ao usuário o que aconteceu). */
+export type GameStats = { cands: number; analyzed: number; failed: number; error?: string; custom?: boolean };
 export type GameEvent = { t: number; score: number; type: string; label: string };
 
 export type Project = {
@@ -82,6 +84,7 @@ export type Project = {
   game?: Rect | null; // área do jogo escolhida (null/ausente = centro do vídeo)
   captionPos?: "topo" | "meio" | "baixo"; // posição da legenda escolhida na tela de clipes
   gameEvents?: GameEvent[]; // jogadas vistas na tela (modo jogo)
+  gameStats?: GameStats;
   speakers?: [Rect, Rect] | null; // podcast: área de cada pessoa (proporção 9:8), em pixels do vídeo original
   layout?: Layout;
   frameUrl?: string; // quadro de referência (data URL JPEG, salvo junto com o projeto)

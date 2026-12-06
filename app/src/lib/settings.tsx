@@ -114,6 +114,7 @@ export type Settings = {
   covers: boolean; // gerar capa junto com cada vídeo (planos pagos)
   category: "fps" | "br" | "moba" | "esportes" | "luta" | "terror" | "outros" | "conversa"; // último tipo de vídeo escolhido
   gameNick: string; // nick do jogador nos jogos (opcional, ajuda a IA a achar os SEUS abates)
+  hudAreas: Partial<Record<string, { x: number; y: number; s: number }>>; // onde aparecem os avisos de abate, por tipo de jogo
 };
 
 export type WatchSettings = {
@@ -172,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   covers: true,
   category: "outros",
   gameNick: "",
+  hudAreas: {},
 };
 
 export function allModels(s: Settings): CaptionModel[] {

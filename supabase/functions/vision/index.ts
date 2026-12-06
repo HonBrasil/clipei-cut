@@ -41,6 +41,7 @@ Deno.serve(async (req) => {
     .slice(0, MAX_FRAMES) as Array<{ t: number; img: string }>;
   if (!frames.length) return fail("imagens", "Nenhuma imagem válida.");
   // nick só com caracteres comuns (vai dentro do texto para a IA)
+  const hudText = body.customHud === true ? "a área que o próprio jogador marcou como o lugar onde o jogo mostra os abates" : HUD[cat];
   const nick = String(body.nick ?? "").replace(/[^\p{L}\p{N} _.\-#|]/gu, "").trim().slice(0, 32);
 
   // Limite diário de imagens por conta
@@ -63,8 +64,9 @@ Deno.serve(async (req) => {
       `Você analisa uma gravação de ${CAT[cat]}\n\n` +
       `COMO LER CADA IMAGEM (1280×720):\n` +
       `- Grande à esquerda: a tela no momento.\n` +
-      `- Direita em cima: ZOOM em ${HUD[cat]} 2 s ANTES. Direita embaixo: o MESMO zoom 2 s DEPOIS. Compare os dois: o que apareceu de novo (linha nova no kill feed, número que subiu, placar que mudou, banner) é a pista mais forte.\n` +
-      `- Linha de baixo: a tela 2 s antes, 2 s depois e 4 s depois.\n\n` +
+      `- Direita em cima: ZOOM em ${hudText} 2 s ANTES. Direita embaixo: o MESMO zoom 2 s DEPOIS. Compare os dois: o que apareceu de novo (linha nova no kill feed, mensagem de abate, número que subiu, placar que mudou) é a pista mais forte.\n` +
+      `- Linha de baixo: a tela 2 s antes, a tela 2 s depois e, no canto direito, ZOOM no TOPO CENTRAL 2 s depois (onde aparecem avisos grandes: Double Kill, multikill, sequência de abates, torre/objetivo, vitória).\n` +
+      `- Pistas de abate em MOBA: retrato de herói inimigo ficando cinza/com contador de renascimento no topo, mensagem de abate, ouro/recompensa subindo, aviso grande de sequência.\n\n` +
       (nick
         ? `O jogador gravando usa o nick "${nick}". Só conta como jogada dele quando o nick aparece do lado de quem eliminou (geralmente à esquerda na linha do kill feed) ou quando a tela mostra o feito dele (banner, contador dele). Abate de outros jogadores NÃO conta.\n`
         : `Abates do próprio jogador costumam aparecer DESTACADOS no kill feed (borda, fundo ou cor diferente das outras linhas). Prefira esses.\n`) +

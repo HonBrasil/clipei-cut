@@ -47,7 +47,7 @@ function fakeFrame(): string {
   return c.toDataURL("image/jpeg", 0.85);
 }
 function AnalysisDemo() {
-  const [p, setP] = useState<Project>({ ...DEMO, frameUrl: fakeFrame() });
+  const [p, setP] = useState<Project>({ ...DEMO, frameUrl: fakeFrame(), prefs: { ...DEMO.prefs, category: "moba" }, gameStats: { cands: 52, analyzed: 48, failed: 4, error: "A IA de visão não respondeu." }, gameEvents: [] });
   return <Analysis project={p} online paid onChange={(fn) => setP(fn)} onCredits={() => {}} onBack={() => {}} onDone={() => {}} />;
 }
 
