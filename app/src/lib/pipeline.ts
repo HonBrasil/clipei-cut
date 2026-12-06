@@ -54,7 +54,7 @@ export async function analyzeInBackground(
   let events: import("./types").GameEvent[] = [];
   if (isGame(p.prefs.category)) {
     opts.onProgress("gameplay", 0);
-    events = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct)).catch(() => []);
+    events = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct), p.prefs.nick ?? "").catch(() => []);
     await save({ ...p, gameEvents: events });
   }
   if (transcript.words.length < 20 && !events.some((e) => e.score >= 60)) throw new Error("Quase não há fala nesse vídeo.");

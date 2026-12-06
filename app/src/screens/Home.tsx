@@ -7,7 +7,7 @@ import { fmtHours, fmtTime } from "../lib/format";
 import type { Prefs, Project } from "../lib/types";
 import { newProjectId } from "../lib/projects";
 import { useSettings } from "../lib/settings";
-import { GAME_CATS } from "../lib/gameplay";
+import { GAME_CATS, usesNick } from "../lib/gameplay";
 
 const VIDEO_EXT = ["mp4", "mkv", "mov", "flv", "webm", "avi", "ts", "m4v"];
 const DURATIONS: Array<{ label: string; prefs: Prefs }> = [
@@ -62,7 +62,7 @@ export function Home({
           `Esse vídeo tem ${fmtTime(video.duration)} e você tem ${fmtHours(credits)} de créditos. Escolha um vídeo menor ou adicione créditos.`,
         );
       }
-      onStart({ id: newProjectId(), createdAt: new Date().toISOString(), video, prefs: { ...DURATIONS[dur].prefs, count: paid ? count : null, category: settings.category ?? "outros" }, layout: "cam-top" });
+      onStart({ id: newProjectId(), createdAt: new Date().toISOString(), video, prefs: { ...DURATIONS[dur].prefs, count: paid ? count : null, category: settings.category ?? "outros", nick: usesNick(settings.category) && settings.gameNick ? settings.gameNick : undefined }, layout: "cam-top" });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -166,6 +166,24 @@ export function Home({
             ? "A IA escolhe os momentos só pelo que foi falado."
             : "Além da fala, a IA procura jogadas na imagem do jogo (abates, gols, vitórias…) — mesmo quando você está calado."}
         </span>
+        {usesNick(settings.category) && (
+          <label className="nickRow">
+            <span>
+              Seu nick no jogo <span className="muted">(opcional)</span>
+            </span>
+            <input
+              className="input"
+              value={settings.gameNick ?? ""}
+              maxLength={32}
+              placeholder="Ex.: Gabriel_TTV"
+              onChange={(e) => update({ gameNick: e.target.value })}
+              aria-describedby="nickHelp"
+            />
+            <span id="nickHelp" className="muted small">
+              Com o nick, a IA reconhece os <b>seus</b> abates no kill feed e ignora os dos outros jogadores.
+            </span>
+          </label>
+        )}
       </section>
 
       <section data-tour="duracao" className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="dur">

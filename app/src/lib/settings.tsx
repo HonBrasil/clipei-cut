@@ -113,6 +113,7 @@ export type Settings = {
   watch: WatchSettings;
   covers: boolean; // gerar capa junto com cada vídeo (planos pagos)
   category: "fps" | "br" | "moba" | "esportes" | "luta" | "terror" | "outros" | "conversa"; // último tipo de vídeo escolhido
+  gameNick: string; // nick do jogador nos jogos (opcional, ajuda a IA a achar os SEUS abates)
 };
 
 export type WatchSettings = {
@@ -170,6 +171,7 @@ export const DEFAULT_SETTINGS: Settings = {
   watch: DEFAULT_WATCH,
   covers: true,
   category: "outros",
+  gameNick: "",
 };
 
 export function allModels(s: Settings): CaptionModel[] {

@@ -148,7 +148,7 @@ export async function findClips(
   }
   // Jogadas fortes vistas na tela que nenhum clipe pegou (ex.: gameplay sem fala) viram clipes também
   const target = (prefs.minSec + prefs.maxSec) / 2;
-  for (const ev of [...(opts.events ?? [])].filter((e) => e.score >= 75).sort((a, b) => b.score - a.score)) {
+  for (const ev of [...(opts.events ?? [])].filter((e) => e.score >= 70).sort((a, b) => b.score - a.score)) {
     if ([...all, ...exclude].some((o) => ev.t >= o.start - 2 && ev.t <= o.end + 2)) continue;
     const start = Math.max(0, ev.t - target * 0.6);
     const c = snapToWords({ start, end: start + target }, t.words);

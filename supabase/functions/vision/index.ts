@@ -1,10 +1,21 @@
-// Jogadas na tela: recebe poucas imagens dos momentos candidatos (cada uma com 3 quadros:
-// antes, no momento e depois) e a IA diz se houve uma jogada, de que tipo e quão forte.
+// Jogadas na tela: recebe uma imagem por momento candidato (tela no momento + zoom no HUD antes/depois
+// + linha do tempo) e a IA diz se houve uma jogada, de que tipo e quão forte.
 import { admin, corsHeaders, env, fail, json, requireUser } from "../_shared/common.ts";
 
 const MAX_FRAMES = 8;
-const MAX_B64 = 220_000; // ~160 KB por imagem
-const DAILY = { paid: 1200, free: 150 }; // imagens por dia
+const MAX_B64 = 480_000; // ~350 KB por imagem (1280×720 JPEG)
+const DAILY = { paid: 2400, free: 200 }; // imagens por dia
+
+// O que o zoom do HUD mostra em cada categoria (o app recorta o mesmo canto)
+const HUD: Record<string, string> = {
+  fps: "o canto superior direito, onde fica o kill feed",
+  br: "o canto superior direito (contador de abates, jogadores vivos e kill feed)",
+  moba: "o lado direito (kill feed e placar de abates)",
+  esportes: "o placar no canto superior esquerdo",
+  luta: "o topo da tela (barras de vida, tempo e rounds)",
+  terror: "o centro da tela",
+  outros: "o centro da tela",
+};
 
 const CAT: Record<string, string> = {
   fps: "jogo de tiro em primeira pessoa (Valorant, CS2, CoD, Overwatch). Jogadas: abates em sequência no kill feed, headshot, ACE/clutch, vitória de round, morte engraçada, jogada com granada/habilidade decisiva.",
@@ -29,6 +40,8 @@ Deno.serve(async (req) => {
     .filter((f: { t?: unknown; img?: unknown }) => Number.isFinite(Number(f?.t)) && typeof f?.img === "string" && (f.img as string).length < MAX_B64 && /^[A-Za-z0-9+/=]+$/.test(f.img as string))
     .slice(0, MAX_FRAMES) as Array<{ t: number; img: string }>;
   if (!frames.length) return fail("imagens", "Nenhuma imagem válida.");
+  // nick só com caracteres comuns (vai dentro do texto para a IA)
+  const nick = String(body.nick ?? "").replace(/[^\p{L}\p{N} _.\-#|]/gu, "").trim().slice(0, 32);
 
   // Limite diário de imagens por conta
   const db = admin();
@@ -41,15 +54,27 @@ Deno.serve(async (req) => {
 
   const content: unknown[] = [];
   frames.forEach((f, i) => {
-    content.push({ type: "text", text: `Imagem ${i} (momento ${Math.round(f.t)} s):` });
+    content.push({ type: "text", text: `Imagem ${i} (momento ${Math.round(f.t)} s do vídeo):` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: f.img } });
   });
   content.push({
     type: "text",
     text:
-      `Cada imagem tem 3 quadros lado a lado (1,5 s antes, no momento, 1,5 s depois) de uma gravação de ${CAT[cat]}\n` +
-      `Para cada imagem, diga se ali acontece uma JOGADA que vale um clipe curto para TikTok/Reels/Shorts. Seja exigente: tela parada, menus, loading e andar pelo mapa NÃO são jogada.\n` +
-      `Responda só JSON: {"momentos":[{"i":0,"jogada":true,"forca":0-100,"tipo":"palavra curta, ex.: triple kill","descricao":"até 8 palavras, em português"}]}`,
+      `Você analisa uma gravação de ${CAT[cat]}\n\n` +
+      `COMO LER CADA IMAGEM (1280×720):\n` +
+      `- Grande à esquerda: a tela no momento.\n` +
+      `- Direita em cima: ZOOM em ${HUD[cat]} 2 s ANTES. Direita embaixo: o MESMO zoom 2 s DEPOIS. Compare os dois: o que apareceu de novo (linha nova no kill feed, número que subiu, placar que mudou, banner) é a pista mais forte.\n` +
+      `- Linha de baixo: a tela 2 s antes, 2 s depois e 4 s depois.\n\n` +
+      (nick
+        ? `O jogador gravando usa o nick "${nick}". Só conta como jogada dele quando o nick aparece do lado de quem eliminou (geralmente à esquerda na linha do kill feed) ou quando a tela mostra o feito dele (banner, contador dele). Abate de outros jogadores NÃO conta.\n`
+        : `Abates do próprio jogador costumam aparecer DESTACADOS no kill feed (borda, fundo ou cor diferente das outras linhas). Prefira esses.\n`) +
+      `\nNOTA ("forca"):\n` +
+      `- 0: nada acontece (andar, menu, loading, tela parada, espectando).\n` +
+      `- 40–59: jogada simples (1 abate, um gol comum, um susto pequeno).\n` +
+      `- 60–79: boa (2 abates em sequência, headshot, objetivo grande, gol bonito, combo).\n` +
+      `- 80–100: incrível (3+ abates, ace/clutch, multikill com banner, vitória/Victory Royale/Booyah, K.O. com virada, jumpscare forte).\n` +
+      `Na dúvida entre ter e não ter, marque jogada com nota baixa (40–50) — melhor sobrar do que perder uma jogada.\n\n` +
+      `Responda só JSON, um item por imagem: {"momentos":[{"i":0,"jogada":true,"forca":0-100,"tipo":"palavra curta, ex.: triple kill","descricao":"até 8 palavras, em português"}]}`,
   });
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {

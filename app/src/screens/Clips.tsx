@@ -310,6 +310,15 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
           </h1>
           <span className="muted small">{project.video.name}</span>
         </div>
+        {project.gameEvents && (
+          <span
+            className={`badge ${project.gameEvents.length ? "gameBadge" : ""}`}
+            style={{ padding: "6px 10px", fontSize: 12.5 }}
+            title={project.gameEvents.length ? project.gameEvents.slice(0, 12).map((e) => `${Math.floor(e.t / 60)}:${String(Math.round(e.t % 60)).padStart(2, "0")} · ${e.label || e.type} (${e.score})`).join("\n") : "A IA olhou a tela, mas não viu jogadas claras. Os clipes vieram da fala."}
+          >
+            🎮 {project.gameEvents.length ? `${project.gameEvents.length} jogada${project.gameEvents.length > 1 ? "s" : ""} vista${project.gameEvents.length > 1 ? "s" : ""} na tela` : "Nenhuma jogada clara na tela"}
+          </span>
+        )}
       </header>
 
       <div className="toolbar">

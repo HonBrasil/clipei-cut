@@ -62,6 +62,7 @@ export type Prefs = {
   minSec: number;
   maxSec: number;
   count?: number | null; // quantidade escolhida (planos pagos); null = automático
+  nick?: string; // nick do jogador (modo jogo)
   category?: GameCategory; // tipo de vídeo (liga a detecção de jogadas)
 };
 

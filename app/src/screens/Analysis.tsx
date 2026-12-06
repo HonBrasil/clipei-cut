@@ -99,7 +99,7 @@ export function Analysis(props: {
         let events = project.gameEvents;
         if (isGame(project.prefs.category) && !events) {
           set("gameplay", { status: "doing", pct: 0 });
-          events = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct })).catch((e) => {
+          events = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct }), project.prefs.nick ?? "").catch((e) => {
             console.warn("jogadas", e);
             return [];
           });

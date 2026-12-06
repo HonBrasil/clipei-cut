@@ -20,6 +20,24 @@ export const GAME_CATS: Array<{ id: GameCategory; label: string; icon: string; h
 
 export const isGame = (c: GameCategory | undefined) => !!c && c !== "conversa";
 
+/** Categorias em que faz sentido informar o nick (para a IA achar os SEUS abates no kill feed). */
+export const usesNick = (c: GameCategory | undefined) => c === "fps" || c === "br" || c === "moba";
+
+/**
+ * Canto do HUD que ganha zoom em cada categoria (frações do quadro). O recorte tem a mesma
+ * proporção do vídeo: s = fração da largura e da altura.
+ */
+export const HUD: Record<GameCategory, { x: number; y: number; s: number; weight: number }> = {
+  fps: { x: 0.7, y: 0, s: 0.3, weight: 1.3 }, // kill feed
+  br: { x: 0.7, y: 0, s: 0.3, weight: 1.1 }, // contador de abates / vivos / kill feed
+  moba: { x: 0.7, y: 0.1, s: 0.3, weight: 1.1 }, // kill feed e placar
+  esportes: { x: 0, y: 0, s: 0.3, weight: 1.2 }, // placar
+  luta: { x: 0.3, y: 0, s: 0.4, weight: 0.8 }, // barras de vida
+  terror: { x: 0.3, y: 0.3, s: 0.4, weight: 0.3 }, // centro
+  outros: { x: 0.3, y: 0.3, s: 0.4, weight: 0.5 }, // centro
+  conversa: { x: 0.3, y: 0.3, s: 0.4, weight: 0 },
+};
+
 /**
  * Roda o FFmpeg lendo a saída linha a linha, com progresso e tempo máximo.
  * Se passar do tempo, para e devolve o que já leu (resultado parcial ainda serve).
@@ -72,23 +90,45 @@ export async function audioEnergy(video: VideoInfo, onProgress: (p: number) => v
   return out;
 }
 
-// ---------- 2. Mudanças bruscas de imagem (só quadros-chave: rápido) ----------
-export async function sceneChanges(video: VideoInfo, onProgress: (p: number) => void = () => {}): Promise<Array<{ t: number; s: number }>> {
+// ---------- 2. Mudanças de imagem (só quadros-chave: rápido) ----------
+// Mede duas coisas na mesma leitura: corte de cena na tela toda e mudança no canto do HUD
+// (ex.: entrada nova no kill feed, placar mudando).
+export type SceneInfo = { cuts: Array<{ t: number; s: number }>; hud: Array<{ t: number; s: number }> };
+
+export async function sceneChanges(video: VideoInfo, cat: GameCategory, onProgress: (p: number) => void = () => {}): Promise<SceneInfo> {
+  const h = HUD[cat];
+  const graph =
+    `[0:v]split=2[f][h];` +
+    `[f]scale=160:-2,select='gte(scene,0)',metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater:file=-[o];` +
+    `[h]crop=iw*${h.s}:ih*${h.s}:iw*${h.x}:ih*${h.y},scale=192:-2,select='gte(scene,0)',metadata=mode=add:key=hud:value=1,metadata=mode=print:file=-,nullsink`;
   const lines = await streamFfmpeg(
-    ["-skip_frame", "nokey", "-i", video.path, "-an", "-sn", "-vf", "scale=160:-2,select='gte(scene,0)',metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater:file=-", "-f", "null", "-"],
+    ["-skip_frame", "nokey", "-i", video.path, "-an", "-sn", "-filter_complex", graph, "-map", "[o]", "-f", "null", "-"],
     video.duration,
     onProgress,
     // no máximo ~10% da duração do vídeo (mín. 1,5 min); depois segue com o que já achou
     Math.max(90_000, video.duration * 100),
   );
-  const out: Array<{ t: number; s: number }> = [];
+  const out: SceneInfo = { cuts: [], hud: [] };
   let t = -1;
+  let sc = -1;
+  let isHud = false;
+  const flush = () => {
+    if (t >= 0 && sc >= 0) (isHud ? out.hud : out.cuts).push({ t, s: sc });
+    sc = -1;
+    isHud = false;
+  };
   for (const line of lines) {
     const pt = /pts_time:([\d.]+)/.exec(line);
-    if (pt) t = Number(pt[1]);
-    const sc = /scene_score=([\d.]+)/.exec(line);
-    if (sc && t >= 0) out.push({ t, s: Number(sc[1]) });
+    if (pt) {
+      flush();
+      t = Number(pt[1]);
+      continue;
+    }
+    const m = /scene_score=([\d.]+)/.exec(line);
+    if (m) sc = Number(m[1]);
+    if (/^hud=1/.test(line.trim())) isHud = true;
   }
+  flush();
   return out;
 }
 
@@ -104,7 +144,7 @@ const WEIGHTS: Record<GameCategory, { audio: number; scene: number }> = {
   conversa: { audio: 1, scene: 0 },
 };
 
-export function pickCandidates(energy: number[], scenes: Array<{ t: number; s: number }>, duration: number, cat: GameCategory): number[] {
+export function pickCandidates(energy: number[], scenes: SceneInfo, duration: number, cat: GameCategory): number[] {
   const w = WEIGHTS[cat];
   const score = new Map<number, number>();
   const add = (t: number, v: number) => {
@@ -119,32 +159,75 @@ export function pickCandidates(energy: number[], scenes: Array<{ t: number; s: n
     const jump = energy[i] - med;
     if (jump > 7 && energy[i] > -38) add(i, jump * w.audio);
   }
-  for (const s of scenes) add(s.t, s.s * 25 * w.scene);
+  for (const s of scenes.cuts) add(s.t, s.s * 25 * w.scene);
+  // Mudança no canto do HUD bem acima do normal daquele trecho (kill feed, placar, contador)
+  const hw = HUD[cat].weight;
+  const hs = scenes.hud;
+  const spikes: Array<{ t: number; v: number }> = [];
+  for (let i = 0; i < hs.length; i++) {
+    const win = hs.slice(Math.max(0, i - 15), i + 16).map((x) => x.s).sort((a, b) => a - b);
+    const med = win[Math.floor(win.length / 2)] ?? 0;
+    const v = hs[i].s;
+    if (v > Math.max(0.006, med * 4)) spikes.push({ t: hs[i].t, v: Math.min(20, (v / Math.max(med, 0.002)) * 2) * hw });
+  }
+  // Linha nova no kill feed muda o canto 2 vezes: quando aparece e quando some (~3–8 s depois).
+  // O que importa é quando aparece, então o primeiro de um par ganha bônus.
+  for (const sp of spikes) {
+    const pairEnd = spikes.some((o) => o.t - sp.t >= 3 && o.t - sp.t <= 8);
+    const pairStart = spikes.some((o) => sp.t - o.t >= 3 && sp.t - o.t <= 8);
+    add(sp.t, pairEnd ? sp.v * 1.5 : pairStart ? sp.v * 0.5 : sp.v);
+  }
 
   // Junta o que está a menos de 6 s e escolhe os melhores, espaçados
-  const perHour = 45;
-  const max = Math.min(140, Math.max(10, Math.ceil((duration / 3600) * perHour)));
+  const perHour = 80;
+  const max = Math.min(220, Math.max(12, Math.ceil((duration / 3600) * perHour)));
   const ranked = [...score.entries()]
     .map(([t, v]) => ({ t, v: v + [...score.entries()].filter(([u]) => u !== t && Math.abs(u - t) <= 6).reduce((n, [, x]) => n + x * 0.5, 0) }))
     .sort((a, b) => b.v - a.v);
   const chosen: number[] = [];
   for (const c of ranked) {
     if (chosen.length >= max) break;
-    if (chosen.some((t) => Math.abs(t - c.t) < 12)) continue;
+    if (chosen.some((t) => Math.abs(t - c.t) < 9)) continue;
     chosen.push(c.t);
+  }
+  // Sobrou vaga? Completa com pontos espalhados pelo vídeo (pega jogada silenciosa sem sinal nenhum)
+  if (chosen.length < max) {
+    const free = max - chosen.length;
+    const step = duration / (free + 1);
+    for (let k = 1; k <= free; k++) {
+      const t = Math.round(k * step);
+      if (!chosen.some((u) => Math.abs(u - t) < 15)) chosen.push(t);
+    }
   }
   return chosen.sort((a, b) => a - b);
 }
 
-// ---------- 4. Quadros para a IA (3 imagens pequenas lado a lado: antes, no momento, depois) ----------
-async function sheet(video: VideoInfo, t: number, dir: string, i: number): Promise<string | null> {
+// ---------- 4. Imagem para a IA (1280×720) ----------
+// ┌──────────────────────────┬─────────────┐
+// │                          │ HUD 2 s ANTES│
+// │   tela no momento (t)    ├─────────────┤
+// │                          │HUD 2 s DEPOIS│
+// ├────────┬────────┬────────┴─────────────┤
+// │ t − 2s │ t + 2s │ t + 4s │
+// └────────┴────────┴────────┘
+// O zoom no HUD deixa o kill feed/placar legível, e antes × depois mostra o que apareceu de novo.
+async function sheet(video: VideoInfo, t: number, cat: GameCategory, dir: string, i: number): Promise<string | null> {
   const file = `cand_${i}.jpg`;
-  const from = Math.max(0, t - 1.5);
-  const r = await run(
-    "ffmpeg",
-    ["-y", "-hide_banner", "-loglevel", "error", "-ss", from.toFixed(2), "-t", "4.6", "-i", video.path, "-an", "-vf", "fps=1/1.5,scale=320:-2,tile=3x1", "-frames:v", "1", "-q:v", "6", file],
-    dir,
-  );
+  const end = Math.max(0, video.duration - 0.5);
+  const at = [t - 2, t, t + 2, t + 4].map((x) => Math.min(end, Math.max(0, x)));
+  const h = HUD[cat];
+  const fit = (w: number, hh: number) => `scale=${w}:${hh}:force_original_aspect_ratio=decrease,pad=${w}:${hh}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  const roi = `crop=iw*${h.s}:ih*${h.s}:iw*${h.x}:ih*${h.y},${fit(426, 240)}`;
+  const graph =
+    `[0:v]split=2[p0a][p0b];[p0a]${roi}[ra];[p0b]${fit(426, 240)}[s0];` +
+    `[1:v]${fit(854, 480)}[main];` +
+    `[2:v]split=2[p2a][p2b];[p2a]${roi}[rb];[p2b]${fit(426, 240)}[s2];` +
+    `[3:v]${fit(426, 240)}[s3];` +
+    `[main][ra][rb][s0][s2][s3]xstack=inputs=6:layout=0_0|854_0|854_240|0_480|426_480|852_480:fill=black[v]`;
+  const args = ["-y", "-hide_banner", "-loglevel", "error"];
+  for (const x of at) args.push("-ss", x.toFixed(2), "-i", video.path);
+  args.push("-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "7", file);
+  const r = await run("ffmpeg", args, dir);
   if (r.code !== 0) return null;
   return join(dir, file);
 }
@@ -158,7 +241,7 @@ async function toBase64(path: string): Promise<string> {
 }
 
 // ---------- Tudo junto ----------
-export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgress?: (p: number) => void): Promise<GameEvent[]> {
+export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgress?: (p: number) => void, nick = ""): Promise<GameEvent[]> {
   if (!isGame(cat)) return [];
   // Etapa local (no PC): 0–40% da barra
   let pa = 0;
@@ -167,7 +250,7 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
   local();
   const [energy, scenes] = await Promise.all([
     audioEnergy(video, (p) => ((pa = p), local())).catch(() => []),
-    sceneChanges(video, (p) => ((pv = p), local())).catch(() => []),
+    sceneChanges(video, cat, (p) => ((pv = p), local())).catch((): SceneInfo => ({ cuts: [], hud: [] })),
   ]);
   onProgress?.(0.4);
   const cands = pickCandidates(energy, scenes, video.duration, cat);
@@ -175,12 +258,12 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
 
   const dir = await workDir("gameplay");
   const events: GameEvent[] = [];
-  const BATCH = 8;
+  const BATCH = 6;
   for (let b = 0; b < cands.length; b += BATCH) {
     const group = cands.slice(b, b + BATCH);
     const frames: Array<{ t: number; img: string }> = [];
     for (let k = 0; k < group.length; k++) {
-      const p = await sheet(video, group[k], dir, b + k);
+      const p = await sheet(video, group[k], cat, dir, b + k);
       if (p) frames.push({ t: group[k], img: await toBase64(p) });
     }
     if (frames.length) {
@@ -188,7 +271,7 @@ export async function detectPlays(video: VideoInfo, cat: GameCategory, onProgres
         const res = await fetch(fnUrl("vision"), {
           method: "POST",
           headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-          body: JSON.stringify({ category: cat, frames }),
+          body: JSON.stringify({ category: cat, frames, nick: nick.trim().slice(0, 32) }),
         });
         const data = (await parse(res)) as { events: GameEvent[] };
         events.push(...(data.events ?? []));
