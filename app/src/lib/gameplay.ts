@@ -1,6 +1,6 @@
 // Detecção de jogadas: o PC acha os momentos candidatos (picos de áudio e mudanças bruscas de
 // imagem, sem custo) e só esses momentos vão para a IA de visão, que diz se houve jogada.
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import { run, streamFfmpeg, workDir } from "./ffmpeg";
 import { authHeaders, fnUrl, parse } from "./ai";
@@ -213,8 +213,8 @@ export async function sheet(video: VideoInfo, t: number, h: HudBox, dir: string,
 }
 
 export async function toBase64(path: string): Promise<string> {
-  const blob = await (await fetch(convertFileSrc(path))).blob();
-  const buf = new Uint8Array(await blob.arrayBuffer());
+  // leitura direta do arquivo (fetch no endereço asset:// é bloqueado no Windows por ser outra origem)
+  const buf = await readFile(path);
   let s = "";
   for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(s);

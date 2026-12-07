@@ -1,6 +1,6 @@
 // "Ensine uma jogada": impressão digital do som de um abate e busca de sons parecidos no vídeo.
 // Tudo roda no PC (custo zero). O espectro do áudio vira 10 colunas por segundo × 32 faixas.
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import { streamFfmpeg, workDir } from "./ffmpeg";
 import type { VideoInfo } from "./types";
@@ -42,7 +42,7 @@ export async function soundPrint(video: VideoInfo, onProgress: (p: number) => vo
   );
   let bytes: Uint8Array;
   try {
-    bytes = new Uint8Array(await (await fetch(convertFileSrc(file))).arrayBuffer());
+    bytes = await readFile(file);
   } catch {
     cache.set(key, null);
     return null;
