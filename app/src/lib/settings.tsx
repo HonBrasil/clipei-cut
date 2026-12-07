@@ -1,4 +1,5 @@
 // Preferências do usuário, salvas no PC (pasta de dados do app).
+import type { PlayExample } from "./sound";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { appDataDir, join, videoDir } from "@tauri-apps/api/path";
 import { exists, mkdir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
@@ -115,6 +116,7 @@ export type Settings = {
   category: "fps" | "br" | "moba" | "esportes" | "luta" | "terror" | "outros" | "conversa"; // último tipo de vídeo escolhido
   gameNick: string; // nick do jogador nos jogos (opcional, ajuda a IA a achar os SEUS abates)
   hudAreas: Partial<Record<string, { x: number; y: number; s: number }>>; // onde aparecem os avisos de abate, por tipo de jogo
+  playExamples: Partial<Record<string, PlayExample[]>>; // "Ensinar uma jogada": exemplos por tipo de jogo
 };
 
 export type WatchSettings = {
@@ -174,6 +176,7 @@ export const DEFAULT_SETTINGS: Settings = {
   category: "outros",
   gameNick: "",
   hudAreas: {},
+  playExamples: {},
 };
 
 export function allModels(s: Settings): CaptionModel[] {

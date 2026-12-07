@@ -318,7 +318,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
               (project.gameStats ? `A IA analisou ${project.gameStats.analyzed} de ${project.gameStats.cands} momentos${project.gameStats.failed ? ` (${project.gameStats.failed} falharam${project.gameStats.error ? `: ${project.gameStats.error}` : ""})` : ""}.\n` : "") +
               (project.gameEvents.length
                 ? project.gameEvents.slice(0, 12).map((e) => `${Math.floor(e.t / 60)}:${String(Math.round(e.t % 60)).padStart(2, "0")} · ${e.label || e.type} (${e.score})`).join("\n")
-                : "Dica: volte em “Formato, webcam e jogo”, marque onde o jogo mostra os abates (quadro amarelo) e clique em “Procurar jogadas de novo”.")
+                : "Dica: volte em “Formato, webcam e jogo” e use “🎓 Ensinar uma jogada”: marque 1 abate seu e o app procura o mesmo som e o mesmo aviso no vídeo todo.")
             }
           >
             🎮 {project.gameEvents.length ? `${project.gameEvents.length} jogada${project.gameEvents.length > 1 ? "s" : ""} vista${project.gameEvents.length > 1 ? "s" : ""} na tela` : "Nenhuma jogada clara na tela"}

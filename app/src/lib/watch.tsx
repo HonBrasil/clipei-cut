@@ -152,6 +152,7 @@ export function WatchProvider(props: {
       },
       {
         hudAreas: s.hudAreas,
+        playExamples: s.playExamples,
         language: s.language,
         perHour: { poucos: 4, equilibrado: 8, muitos: 14 }[s.clipsAmount],
         paid: live.current.paid,

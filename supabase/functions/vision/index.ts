@@ -54,6 +54,12 @@ Deno.serve(async (req) => {
   if (usedN + frames.length > (paid ? DAILY.paid : DAILY.free)) return fail("limite", "Limite diário da detecção de jogadas atingido. A análise segue só pela fala.", 429);
 
   const content: unknown[] = [];
+  // Exemplo real de jogada neste jogo, marcado pelo próprio jogador ("Ensinar uma jogada")
+  const ref = typeof body.reference === "string" && body.reference.length < MAX_B64 && /^[A-Za-z0-9+/=]+$/.test(body.reference) ? body.reference : null;
+  if (ref) {
+    content.push({ type: "text", text: "EXEMPLO (não é para avaliar): o jogador marcou este momento como um abate/jogada real DESTE jogo. Use como referência de como um abate aparece na tela (onde surge o aviso, cores, ícones):" });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: ref } });
+  }
   frames.forEach((f, i) => {
     content.push({ type: "text", text: `Imagem ${i} (momento ${Math.round(f.t)} s do vídeo):` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: f.img } });
@@ -76,7 +82,7 @@ Deno.serve(async (req) => {
       `- 60–79: boa (2 abates em sequência, headshot, objetivo grande, gol bonito, combo).\n` +
       `- 80–100: incrível (3+ abates, ace/clutch, multikill com banner, vitória/Victory Royale/Booyah, K.O. com virada, jumpscare forte).\n` +
       `Na dúvida entre ter e não ter, marque jogada com nota baixa (40–50) — melhor sobrar do que perder uma jogada.\n\n` +
-      `Responda só JSON, um item por imagem: {"momentos":[{"i":0,"jogada":true,"forca":0-100,"tipo":"palavra curta, ex.: triple kill","descricao":"até 8 palavras, em português"}]}`,
+      `Responda só JSON, um item por imagem numerada (o EXEMPLO não entra): {"momentos":[{"i":0,"jogada":true,"forca":0-100,"tipo":"palavra curta, ex.: triple kill","descricao":"até 8 palavras, em português"}]}`,
   });
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {

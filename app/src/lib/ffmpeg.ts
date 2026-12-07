@@ -1,5 +1,5 @@
 // Tudo que mexe em vídeo roda localmente com o FFmpeg empacotado no app.
-import { Command } from "@tauri-apps/plugin-shell";
+import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { gameArea } from "./area";
 import { readTextFile, mkdir, remove, exists } from "@tauri-apps/plugin-fs";
 import { appCacheDir, join } from "@tauri-apps/api/path";
@@ -396,3 +396,35 @@ export function beepFilter(beeps: Array<[number, number]>, len: number, input = 
     `[am][bp]amix=inputs=2:duration=first:normalize=0[a]`
   );
 }
+
+/**
+ * Roda o FFmpeg lendo a saída linha a linha, com progresso e tempo máximo.
+ * Se passar do tempo, para e devolve o que já leu (resultado parcial ainda serve).
+ */
+export function streamFfmpeg(args: string[], total: number, onProgress: (p: number) => void, maxMs: number): Promise<string[]> {
+  return new Promise((resolve) => {
+    const lines: string[] = [];
+    const cmd = Command.sidecar("binaries/ffmpeg", ["-hide_banner", "-nostats", "-progress", "pipe:2", ...args]);
+    let child: Child | null = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(lines);
+    };
+    const timer = setTimeout(() => {
+      child?.kill().catch(() => {});
+      finish();
+    }, maxMs);
+    cmd.stdout.on("data", (l: string) => lines.push(l));
+    cmd.stderr.on("data", (l: string) => {
+      const m = /^out_time_us=(\d+)/.exec(l.trim());
+      if (m && total > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / total));
+    });
+    cmd.on("close", finish);
+    cmd.on("error", finish);
+    cmd.spawn().then((c) => (child = c)).catch(finish);
+  });
+}
+

@@ -6,6 +6,7 @@ import { findClips, transcribe } from "./ai";
 import { detectPlays, isGame } from "./gameplay";
 import { saveProject } from "./projects";
 import type { GameEvent, Project } from "./types";
+import type { PlayExample } from "./sound";
 
 export type PipelineStep = "detect" | "audio" | "transcribe" | "gameplay" | "ai";
 export const PIPELINE_LABEL: Record<PipelineStep, string> = {
@@ -25,6 +26,7 @@ export async function analyzeInBackground(
     onProgress: (step: PipelineStep, pct: number) => void;
     onCredits: (seconds: number) => void;
     hudAreas?: Partial<Record<string, { x: number; y: number; s: number }>>;
+    playExamples?: Partial<Record<string, PlayExample[]>>;
   },
 ): Promise<Project> {
   let p = start;
@@ -58,6 +60,8 @@ export async function analyzeInBackground(
     const r = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct), {
       nick: p.prefs.nick ?? "",
       hud: opts.hudAreas?.[p.prefs.category!] ?? null,
+      examples: opts.playExamples?.[p.prefs.category!] ?? [],
+      transcript,
     }).catch((e) => ({ events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } }));
     events = r.events;
     await save({ ...p, gameEvents: events, gameStats: r.stats });

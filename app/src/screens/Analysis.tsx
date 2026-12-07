@@ -4,6 +4,8 @@ import { extractAudioChunks, extractFrames } from "../lib/ffmpeg";
 import { detectWebcam } from "../lib/detect";
 import { ApiError, clipsFromEvents, findClips, transcribe } from "../lib/ai";
 import { detectPlays, HUD, isGame, type HudBox } from "../lib/gameplay";
+import type { PlayExample } from "../lib/sound";
+import { TeachPlay } from "../components/TeachPlay";
 import { fmtTime } from "../lib/format";
 import type { GameEvent, GameStats, Layout, Project, Rect } from "../lib/types";
 import { useSettings } from "../lib/settings";
@@ -102,6 +104,8 @@ export function Analysis(props: {
           const r = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct }), {
             nick: project.prefs.nick ?? "",
             hud: hudRef.current,
+            examples: examplesRef.current,
+            transcript,
           }).catch((e) => {
             console.warn("jogadas", e);
             return { events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } as GameStats };
@@ -151,13 +155,22 @@ export function Analysis(props: {
   const hudBox = cat ? hudSaved ?? HUD[cat] : null;
   const hudRef = useRef<HudBox | null>(hudSaved);
   hudRef.current = hudSaved;
+  const examples = cat ? settings.playExamples?.[cat] ?? [] : [];
+  const examplesRef = useRef<PlayExample[]>(examples);
+  examplesRef.current = examples;
+  const [teach, setTeach] = useState(false);
   const [redo, setRedo] = useState<{ busy: boolean; pct: number; msg: string | null }>({ busy: false, pct: 0, msg: null });
 
-  async function redoPlays() {
+  async function redoPlays(withExamples?: PlayExample[]) {
     if (!cat || !project.transcript) return;
     setRedo({ busy: true, pct: 0, msg: null });
     try {
-      const r = await detectPlays(video, cat, (pct) => setRedo((x) => ({ ...x, pct })), { nick: project.prefs.nick ?? "", hud: hudRef.current });
+      const r = await detectPlays(video, cat, (pct) => setRedo((x) => ({ ...x, pct })), {
+        nick: project.prefs.nick ?? "",
+        hud: hudRef.current,
+        examples: withExamples ?? examplesRef.current,
+        transcript: project.transcript,
+      });
       const current = project.clips ?? [];
       const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55);
       onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats, clips: [...(p.clips ?? []), ...novos] }));
@@ -287,6 +300,21 @@ export function Analysis(props: {
               <OutputPreview frameUrl={project.frameUrl} W={video.width} H={video.height} layout={layout} webcam={project.webcam ?? null} game={project.game ?? null} />
             )}
           </div>
+          {teach && cat && (
+            <TeachPlay
+              video={video}
+              cat={cat}
+              hud={hudSaved}
+              count={examples.length}
+              onClose={() => setTeach(false)}
+              onSave={(ex) => {
+                const next = [...examples, ex].slice(-3);
+                update({ playExamples: { ...(settings.playExamples ?? {}), [cat]: next } });
+                setTeach(false);
+                if (alreadyDone) redoPlays(next);
+              }}
+            />
+          )}
           {gameMode && cat && (
             <div className="hudHelp">
               <span className="small">
@@ -300,9 +328,26 @@ export function Analysis(props: {
                   </>
                 )}
               </span>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button className="btn" disabled={redo.busy} onClick={() => setTeach(true)}>
+                  🎓 Ensinar uma jogada
+                </button>
+                <span className="small muted">
+                  {examples.length
+                    ? `${examples.length} exemplo${examples.length > 1 ? "s" : ""} ensinado${examples.length > 1 ? "s" : ""} (${examples.filter((e) => e.cells).length} com som)`
+                    : "Marque 1 abate seu e o app procura o mesmo som e o mesmo aviso no vídeo todo."}
+                </span>
+                {examples.length > 0 && (
+                  <button className="linkBtn small" onClick={() => update({ playExamples: { ...(settings.playExamples ?? {}), [cat]: [] } })}>
+                    Apagar exemplos
+                  </button>
+                )}
+              </div>
               {project.gameStats && (
                 <span className="small muted" role="status">
-                  Última busca: {project.gameStats.analyzed} de {project.gameStats.cands} momentos analisados pela IA · {project.gameEvents?.length ?? 0} jogada
+                  Última busca: {project.gameStats.analyzed} de {project.gameStats.cands} momentos analisados pela IA
+                  {project.gameStats.announcer !== undefined && ` · ${project.gameStats.announcer} falas do narrador`}
+                  {project.gameStats.sound !== undefined && examples.some((e) => e.cells) && ` · ${project.gameStats.sound} sons iguais ao exemplo`} · {project.gameEvents?.length ?? 0} jogada
                   {(project.gameEvents?.length ?? 0) === 1 ? "" : "s"}
                   {project.gameStats.failed > 0 && (
                     <span style={{ color: "var(--red-text)" }}>
@@ -314,7 +359,7 @@ export function Analysis(props: {
               )}
               {alreadyDone && project.transcript && (
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <button className="btn" disabled={redo.busy || !online} onClick={redoPlays}>
+                  <button className="btn" disabled={redo.busy || !online} onClick={() => redoPlays()}>
                     {redo.busy ? `Procurando jogadas… ${Math.round(redo.pct * 100)}%` : "🔎 Procurar jogadas de novo"}
                   </button>
                   {redo.msg && <span className="small">{redo.msg}</span>}

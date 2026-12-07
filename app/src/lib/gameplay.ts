@@ -2,10 +2,11 @@
 // imagem, sem custo) e só esses momentos vão para a IA de visão, que diz se houve jogada.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
-import { Command, type Child } from "@tauri-apps/plugin-shell";
-import { run, workDir } from "./ffmpeg";
+import { run, streamFfmpeg, workDir } from "./ffmpeg";
 import { authHeaders, fnUrl, parse } from "./ai";
-import type { GameCategory, GameEvent, GameStats, VideoInfo } from "./types";
+import type { GameCategory, GameEvent, GameStats, Transcript, VideoInfo } from "./types";
+import { announcerEvents, mergeEvents } from "./announcer";
+import { findSimilar, soundPrint, type PlayExample } from "./sound";
 
 export const GAME_CATS: Array<{ id: GameCategory; label: string; icon: string; hint: string }> = [
   { id: "fps", label: "FPS", icon: "🎯", hint: "Valorant, CS2, CoD, Overwatch" },
@@ -47,37 +48,6 @@ export const HUD: Record<GameCategory, HudBox & { weight: number }> = {
   outros: { x: 0.3, y: 0.3, s: 0.4, weight: 0.5 }, // centro
   conversa: { x: 0.3, y: 0.3, s: 0.4, weight: 0 },
 };
-
-/**
- * Roda o FFmpeg lendo a saída linha a linha, com progresso e tempo máximo.
- * Se passar do tempo, para e devolve o que já leu (resultado parcial ainda serve).
- */
-function streamFfmpeg(args: string[], total: number, onProgress: (p: number) => void, maxMs: number): Promise<string[]> {
-  return new Promise((resolve) => {
-    const lines: string[] = [];
-    const cmd = Command.sidecar("binaries/ffmpeg", ["-hide_banner", "-nostats", "-progress", "pipe:2", ...args]);
-    let child: Child | null = null;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(lines);
-    };
-    const timer = setTimeout(() => {
-      child?.kill().catch(() => {});
-      finish();
-    }, maxMs);
-    cmd.stdout.on("data", (l: string) => lines.push(l));
-    cmd.stderr.on("data", (l: string) => {
-      const m = /^out_time_us=(\d+)/.exec(l.trim());
-      if (m && total > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / total));
-    });
-    cmd.on("close", finish);
-    cmd.on("error", finish);
-    cmd.spawn().then((c) => (child = c)).catch(finish);
-  });
-}
 
 // ---------- 1. Energia do áudio (1 valor por segundo, em dB) ----------
 export async function audioEnergy(video: VideoInfo, onProgress: (p: number) => void = () => {}): Promise<number[]> {
@@ -153,7 +123,7 @@ const WEIGHTS: Record<GameCategory, { audio: number; scene: number }> = {
   conversa: { audio: 1, scene: 0 },
 };
 
-export function pickCandidates(energy: number[], scenes: SceneInfo, duration: number, cat: GameCategory): number[] {
+export function pickCandidates(energy: number[], scenes: SceneInfo, duration: number, cat: GameCategory, priority: number[] = []): number[] {
   const w = WEIGHTS[cat];
   const score = new Map<number, number>();
   const add = (t: number, v: number) => {
@@ -169,6 +139,8 @@ export function pickCandidates(energy: number[], scenes: SceneInfo, duration: nu
     if (jump > 7 && energy[i] > -38) add(i, jump * w.audio);
   }
   for (const s of scenes.cuts) add(s.t, s.s * 25 * w.scene);
+  // mesmo som do exemplo ensinado pelo jogador: prioridade máxima
+  for (const t of priority) add(t, 60);
   // Mudança no canto do HUD bem acima do normal daquele trecho (kill feed, placar, contador)
   const hw = HUD[cat].weight;
   const hs = scenes.hud;
@@ -220,7 +192,7 @@ export function pickCandidates(energy: number[], scenes: SceneInfo, duration: nu
 // │ t − 2s │ t + 2s │ topo central +2s (zoom) │
 // └────────┴────────┴────────┘   ← avisos grandes (multikill, objetivo, vitória)
 // O zoom no HUD deixa o kill feed/placar legível, e antes × depois mostra o que apareceu de novo.
-async function sheet(video: VideoInfo, t: number, h: HudBox, dir: string, i: number): Promise<string | null> {
+export async function sheet(video: VideoInfo, t: number, h: HudBox, dir: string, i: number): Promise<string | null> {
   const file = `cand_${i}.jpg`;
   const end = Math.max(0, video.duration - 0.5);
   const at = [t - 2, t, t + 2].map((x) => Math.min(end, Math.max(0, x)));
@@ -240,7 +212,7 @@ async function sheet(video: VideoInfo, t: number, h: HudBox, dir: string, i: num
   return join(dir, file);
 }
 
-async function toBase64(path: string): Promise<string> {
+export async function toBase64(path: string): Promise<string> {
   const blob = await (await fetch(convertFileSrc(path))).blob();
   const buf = new Uint8Array(await blob.arrayBuffer());
   let s = "";
@@ -255,24 +227,42 @@ export async function detectPlays(
   video: VideoInfo,
   cat: GameCategory,
   onProgress?: (p: number) => void,
-  opts: { nick?: string; hud?: HudBox | null } = {},
+  opts: { nick?: string; hud?: HudBox | null; examples?: PlayExample[]; transcript?: Transcript } = {},
 ): Promise<DetectResult> {
   const stats: GameStats = { cands: 0, analyzed: 0, failed: 0, custom: !!opts.hud };
   if (!isGame(cat)) return { events: [], stats };
+  // 1) Narrador do jogo na transcrição (grátis)
+  const spoken = announcerEvents(opts.transcript, cat);
+  stats.announcer = spoken.length;
+  const examples = (opts.examples ?? []).slice(-3);
+  const soundEx = examples.filter((e) => e.cells?.length);
+  const reference = [...examples].reverse().find((e) => e.img)?.img ?? null;
   const hud = opts.hud ?? HUD[cat];
   // Etapa local (no PC): 0–40% da barra
   let pa = 0;
   let pv = 0;
   const local = () => onProgress?.(0.01 + 0.39 * (video.hasAudio ? (pa + pv) / 2 : pv));
   local();
-  const [energy, scenes] = await Promise.all([
+  const [energy, scenes, print] = await Promise.all([
     audioEnergy(video, (p) => ((pa = p), local())).catch(() => []),
     sceneChanges(video, hud, (p) => ((pv = p), local())).catch((): SceneInfo => ({ cuts: [], hud: [] })),
+    soundEx.length ? soundPrint(video).catch(() => null) : Promise.resolve(null),
   ]);
   onProgress?.(0.4);
-  const cands = pickCandidates(energy, scenes, video.duration, cat);
+  // 2) Mesmo som do exemplo ensinado (grátis)
+  const heard: GameEvent[] = [];
+  if (print) {
+    for (const ex of soundEx) {
+      for (const m of findSimilar(print, ex.cells!)) {
+        heard.push({ t: m.t, score: Math.round(50 + 35 * Math.min(1, Math.max(0, (m.sim - 0.55) / 0.45))), type: "som", label: "mesmo som do exemplo" });
+      }
+    }
+  }
+  stats.sound = heard.length;
+  const free = mergeEvents(spoken, heard);
+  const cands = pickCandidates(energy, scenes, video.duration, cat, heard.map((e) => e.t));
   stats.cands = cands.length;
-  if (!cands.length) return { events: [], stats };
+  if (!cands.length) return { events: free, stats };
 
   const dir = await workDir("gameplay");
   const events: GameEvent[] = [];
@@ -295,7 +285,7 @@ export async function detectPlays(
         const res = await fetch(fnUrl("vision"), {
           method: "POST",
           headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-          body: JSON.stringify({ category: cat, frames, nick: (opts.nick ?? "").trim().slice(0, 32), customHud: !!opts.hud }),
+          body: JSON.stringify({ category: cat, frames, nick: (opts.nick ?? "").trim().slice(0, 32), customHud: !!opts.hud, reference }),
         });
         const data = (await parse(res)) as { events: GameEvent[] };
         events.push(...(data.events ?? []));
@@ -310,5 +300,6 @@ export async function detectPlays(
     }
     onProgress?.(0.4 + 0.6 * Math.min(1, (b + BATCH) / cands.length));
   }
-  return { events: events.filter((e) => e.score >= 40).sort((a, b) => a.t - b.t), stats };
+  // 3) Junta tudo: narrador + som + IA de visão (fontes que concordam somam confiança)
+  return { events: mergeEvents(events.filter((e) => e.score >= 40), free), stats };
 }

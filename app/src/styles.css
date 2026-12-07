@@ -575,3 +575,13 @@ select.input { padding-right: 10px; }
 .camBox.hud .tag { background: #b8860b; }
 .camBox.hud .handle { border-color: #ffc83d; }
 .hudHelp { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: #1d1a10; border: 1px solid #4a3d14; }
+
+/* Ensinar uma jogada */
+.modal.teach { width: min(820px, 94vw); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.teachVideo { width: 100%; max-height: 52vh; background: #000; border-radius: 12px; }
+.teachBar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.teachResult { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; font-size: 13.5px; }
+.teachResult.ok { background: #10241a; border: 1px solid #1f5136; color: #c8f5da; }
+.teachResult.weak { background: #2a2210; border: 1px solid #5c4813; color: #f3dfa3; }
+.teachHits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.teachHits .chip { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
