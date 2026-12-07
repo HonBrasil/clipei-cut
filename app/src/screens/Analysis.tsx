@@ -5,6 +5,7 @@ import { detectWebcam } from "../lib/detect";
 import { ApiError, clipsFromEvents, findClips, transcribe } from "../lib/ai";
 import { audioEnergy, detectPlays, HUD, isGame, type HudBox } from "../lib/gameplay";
 import { reactionMoments } from "../lib/reaction";
+import { judgeClips } from "../lib/judge";
 import type { PlayExample } from "../lib/sound";
 import { TeachPlay } from "../components/TeachPlay";
 import { fmtTime } from "../lib/format";
@@ -128,7 +129,13 @@ export function Analysis(props: {
         const reactions = reactionMoments(transcript, energy);
         onChange((p) => ({ ...p, reactions }));
         const perHour = { poucos: 4, equilibrado: 8, muitos: 14 }[settings.clipsAmount];
-        const clips = await findClips(transcript, project.prefs, (pct) => set("ai", { status: "doing", pct }), perHour, { paid, events: events ?? [], reactions });
+        const clips = await findClips(transcript, project.prefs, (pct) => set("ai", { status: "doing", pct }), perHour, {
+          paid,
+          events: events ?? [],
+          reactions,
+          energy,
+          judge: (pool, prog) => judgeClips(video, transcript, pool, project.prefs.category ?? "conversa", prog),
+        });
         if (cancelled) return;
         set("ai", { status: "done" });
         onChange((p) => ({ ...p, clips }));
@@ -179,7 +186,7 @@ export function Analysis(props: {
       });
       const current = project.clips ?? [];
       const rankFrom = current.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), current.length);
-      const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55, project.reactions ?? []).map((c, i) => ({ ...c, rank: rankFrom + i }));
+      const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55, project.reactions ?? [], "energy" in r ? r.energy ?? null : null).map((c, i) => ({ ...c, rank: rankFrom + i }));
       onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats, clips: [...(p.clips ?? []), ...novos] }));
       setRedo({
         busy: false,

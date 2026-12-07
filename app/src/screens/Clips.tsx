@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { judgeClips } from "../lib/judge";
 import { join } from "@tauri-apps/api/path";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { Icon } from "../components/Icon";
@@ -183,7 +184,15 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
     if (!project.transcript) return;
     setMore({ busy: true });
     try {
-      const novos = await findClips(project.transcript, project.prefs, undefined, 8, { paid: true, exclude: clips, count: moreCount, events: project.gameEvents ?? [], reactions: project.reactions ?? [] });
+      const transcript = project.transcript;
+      const novos = await findClips(transcript, project.prefs, undefined, 8, {
+        paid: true,
+        exclude: clips,
+        count: moreCount,
+        events: project.gameEvents ?? [],
+        reactions: project.reactions ?? [],
+        judge: (pool, prog) => judgeClips(project.video, transcript, pool, project.prefs.category ?? "conversa", prog),
+      });
       const ids = new Set(clips.map((c) => c.id));
       const fresh = novos.filter((c) => !ids.has(c.id));
       onChange((p) => ({ ...p, clips: [...(p.clips ?? []), ...fresh] }));

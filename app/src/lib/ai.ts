@@ -87,8 +87,18 @@ export async function findClips(
   prefs: Prefs,
   onProgress?: (p: number) => void,
   perHour = 8,
-  opts: { paid?: boolean; exclude?: Clip[]; count?: number | null; events?: GameEvent[]; reactions?: Reaction[] } = {},
+  opts: {
+    paid?: boolean;
+    exclude?: Clip[];
+    count?: number | null;
+    events?: GameEvent[];
+    reactions?: Reaction[];
+    energy?: number[] | null;
+    /** juiz final: compara todos os candidatos juntos (opcional; se falhar, segue sem ele) */
+    judge?: (pool: Clip[], onProgress: (p: number) => void) => Promise<Clip[] | null>;
+  } = {},
 ): Promise<Clip[]> {
+  const share = opts.judge ? 0.8 : 1;
   const reactions = opts.reactions ?? [];
   const total = Math.max(1, (t.segments[t.segments.length - 1]?.end ?? 0) - (t.segments[0]?.start ?? 0));
   const count = opts.paid ? (opts.count ?? prefs.count ?? null) : null;
@@ -154,12 +164,22 @@ export async function findClips(
       clip.kind = ev && ev.score >= 55 && r ? "combo" : "fala";
       all.push(clip);
     }
-    onProgress?.((i + 1) / windows.length);
+    onProgress?.((share * (i + 1)) / windows.length);
   }
   // Jogadas que nenhum clipe de fala pegou viram uma lista à parte
-  const plays = clipsFromEvents(opts.events ?? [], prefs, t, [...all, ...exclude], 55, reactions);
+  let speech = all;
+  let plays = clipsFromEvents(opts.events ?? [], prefs, t, [...all, ...exclude], 55, reactions, opts.energy ?? null);
+  // Juiz final: notas comparáveis entre todos, descarta os fracos e melhora título/gancho
+  if (opts.judge) {
+    const pool = [...speech, ...plays];
+    const judged = await opts.judge(pool, (p) => onProgress?.(share + (1 - share) * p)).catch(() => null);
+    if (judged) {
+      speech = judged.filter((c) => c.kind !== "jogada" && !(c.kind === "combo" && c.reason?.startsWith("🎮")));
+      plays = judged.filter((c) => !speech.includes(c));
+    }
+  }
   // Mistura por vagas (foco escolhido) — Plano Grátis: no máximo 3; quantidade escolhida: corta no número pedido
-  return mixClips(all, plays, prefs.focus ?? "equilibrado", opts.paid ? (count ?? null) : 3, exclude.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), 0));
+  return mixClips(speech, plays, prefs.focus ?? "equilibrado", opts.paid ? (count ?? null) : 3, exclude.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), 0));
 }
 
 function strongestReaction(rs: Reaction[], start: number, end: number): Reaction | undefined {
@@ -240,34 +260,79 @@ export function clipsFromEvents(
   taken: Array<{ start: number; end: number }>,
   minScore: number,
   reactions: Reaction[] = [],
+  energy: number[] | null = null,
 ): Clip[] {
   const out: Clip[] = [];
-  const target = (prefs.minSec + prefs.maxSec) / 2;
-  for (const ev of [...events].filter((e) => e.score >= minScore).sort((a, b) => b.score - a.score)) {
-    const busy = [...taken, ...out];
-    if (busy.some((o) => ev.t >= o.start - 2 && ev.t <= o.end + 2)) continue;
-    // reação do criador logo depois da jogada (até 10 s): o clipe vai até ela
-    const r = reactions.filter((x) => x.t >= ev.t - 2 && x.t <= ev.t + 10).sort((a, b) => b.score - a.score)[0];
-    let start = Math.max(0, ev.t - target * 0.6);
-    let end = start + target;
-    if (r && r.t + 3 > end) {
-      end = Math.min(r.t + 3, start + prefs.maxSec);
-      start = Math.max(0, Math.min(start, end - target));
+  const strong = events.filter((e) => e.score >= minScore).sort((a, b) => a.t - b.t);
+  // Lances: jogadas a até 20 s uma da outra viram um clipe só (ex.: teamfight com 3 abates)
+  const groups: GameEvent[][] = [];
+  for (const e of strong) {
+    const g = groups[groups.length - 1];
+    if (g && e.t - g[g.length - 1].t <= 20 && e.t - g[0].t <= prefs.maxSec - 8) g.push(e);
+    else groups.push([e]);
+  }
+  const value = (g: GameEvent[]) => Math.max(...g.map((e) => e.score)) + 4 * (g.length - 1);
+  for (const g of groups.sort((a, b) => value(b) - value(a))) {
+    const first = g[0].t;
+    const last = g[g.length - 1].t;
+    const best = g.reduce((a, b) => (b.score > a.score ? b : a));
+    // reação do criador logo depois do lance (até 10 s)
+    const r = reactions.filter((x) => x.t >= first - 2 && x.t <= last + 10).sort((a, b) => b.score - a.score)[0];
+    let start = actionStart(energy, first, prefs);
+    let end = endOfSentence(t, Math.max(last + 3, r ? r.t + 4 : 0));
+    // dentro dos limites de duração, sem perder o lance
+    if (end - start < prefs.minSec) {
+      const missing = prefs.minSec - (end - start);
+      start = Math.max(0, start - missing * 0.6);
+      end = start + prefs.minSec;
+    }
+    if (end - start > prefs.maxSec) {
+      start = Math.max(start, end - prefs.maxSec);
+      if (start > best.t - 3) {
+        start = Math.max(0, best.t - 4);
+        end = start + prefs.maxSec;
+      }
     }
     const c = snapToWords({ start, end }, t.words);
+    const busy = [...taken, ...out];
     if (busy.some((o) => c.start < o.end - 2 && c.end > o.start + 2)) continue;
-    const label = ev.label || ev.type;
+    const label = best.label || best.type;
+    const cap = label.charAt(0).toUpperCase() + label.slice(1);
     out.push({
       ...c,
       id: `${Math.round(c.start * 10)}`,
-      title: label.charAt(0).toUpperCase() + label.slice(1),
-      score: Math.min(99, ev.score + (r ? Math.round(r.score * 0.12) : 0)),
-      reason: `🎮 ${ev.type}`,
+      title: g.length >= 2 ? `${cap} · ${g.length} jogadas seguidas` : cap,
+      score: Math.min(99, value(g) + (r ? Math.round(r.score * 0.12) : 0)),
+      reason: `🎮 ${best.type}`,
       hook: "",
-      game: { type: ev.type, label: ev.label, score: ev.score },
+      game: { type: best.type, label: best.label, score: best.score },
       kind: r ? "combo" : "jogada",
       reaction: r?.why,
     });
   }
   return out;
+}
+
+/** Onde a ação começa: volta até 12 s antes da 1ª jogada enquanto o volume estiver acima do normal do trecho. */
+function actionStart(energy: number[] | null, first: number, prefs: Prefs): number {
+  const fallback = Math.max(0, first - Math.max(4, ((prefs.minSec + prefs.maxSec) / 2) * 0.35));
+  if (!energy || energy.length < 30) return fallback;
+  const f = Math.floor(first);
+  const ref = energy.slice(Math.max(0, f - 45), Math.max(0, f - 15)).filter((v) => v > -80).sort((a, b) => a - b);
+  if (ref.length < 5) return fallback;
+  const base = ref[Math.floor(ref.length / 2)];
+  let s = f - 3;
+  while (s > f - 12 && s > 0 && (energy[s - 1] ?? -90) > base + 3) s--;
+  return Math.max(0, s - 1);
+}
+
+/** Estica o fim até a frase terminar (pausa ≥ 0,7 s), no máximo 4 s depois. */
+function endOfSentence(t: Transcript, at: number): number {
+  const ws = t.words;
+  for (let i = 0; i < ws.length - 1; i++) {
+    if (ws[i].end < at) continue;
+    if (ws[i].start > at + 4) break;
+    if (ws[i + 1].start - ws[i].end >= 0.7) return ws[i].end + 0.3;
+  }
+  return at;
 }

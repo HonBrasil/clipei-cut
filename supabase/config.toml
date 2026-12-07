@@ -43,3 +43,6 @@ verify_jwt = false
 
 [functions.vision]
 verify_jwt = true
+
+[functions.judge]
+verify_jwt = true

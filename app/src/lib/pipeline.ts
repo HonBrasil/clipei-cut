@@ -5,6 +5,7 @@ import { extractAudioChunks, extractFrames } from "./ffmpeg";
 import { findClips, transcribe } from "./ai";
 import { audioEnergy, detectPlays, isGame } from "./gameplay";
 import { reactionMoments } from "./reaction";
+import { judgeClips } from "./judge";
 import { saveProject } from "./projects";
 import type { GameEvent, Project } from "./types";
 import type { PlayExample } from "./sound";
@@ -74,7 +75,13 @@ export async function analyzeInBackground(
   opts.onProgress("ai", 0);
   if (!energy) energy = await audioEnergy(p.video).catch(() => null);
   const reactions = reactionMoments(transcript, energy);
-  const clips = await findClips(transcript, p.prefs, (pct) => opts.onProgress("ai", pct), opts.perHour, { paid: opts.paid, events, reactions });
+  const clips = await findClips(transcript, p.prefs, (pct) => opts.onProgress("ai", pct), opts.perHour, {
+    paid: opts.paid,
+    events,
+    reactions,
+    energy,
+    judge: (pool, prog) => judgeClips(p.video, transcript, pool, p.prefs.category ?? "conversa", prog),
+  });
   await save({ ...p, clips, reactions });
   return p;
 }
