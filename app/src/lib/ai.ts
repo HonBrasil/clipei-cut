@@ -1,5 +1,6 @@
 // Conversa com o servidor do Clipei Cut (Supabase Edge Functions).
 // As chaves das IAs ficam só no servidor, nunca dentro do app.
+import type { Reaction } from "./reaction";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { supabase } from "./supabase";
 import type { AudioChunk } from "./ffmpeg";
@@ -86,8 +87,9 @@ export async function findClips(
   prefs: Prefs,
   onProgress?: (p: number) => void,
   perHour = 8,
-  opts: { paid?: boolean; exclude?: Clip[]; count?: number | null; events?: GameEvent[] } = {},
+  opts: { paid?: boolean; exclude?: Clip[]; count?: number | null; events?: GameEvent[]; reactions?: Reaction[] } = {},
 ): Promise<Clip[]> {
+  const reactions = opts.reactions ?? [];
   const total = Math.max(1, (t.segments[t.segments.length - 1]?.end ?? 0) - (t.segments[0]?.start ?? 0));
   const count = opts.paid ? (opts.count ?? prefs.count ?? null) : null;
   const exclude = opts.exclude ?? [];
@@ -129,6 +131,10 @@ export async function findClips(
             .filter((e) => e.t >= w[0].start - 5 && e.t <= w[w.length - 1].end + 5)
             .slice(0, 150)
             .map((e) => ({ t: Math.round(e.t), score: e.score, type: e.type, label: e.label })),
+          reactions: reactions
+            .filter((r) => r.t >= w[0].start && r.t <= w[w.length - 1].end)
+            .slice(0, 80)
+            .map((r) => ({ t: Math.round(r.t), score: r.score, why: r.why })),
         }),
       });
       return parse(res);
@@ -136,21 +142,59 @@ export async function findClips(
     for (const c of data.clips as Omit<Clip, "id">[]) {
       if ([...all, ...exclude].some((o) => c.start < o.end - 2 && c.end > o.start + 2)) continue;
       const clip: Clip = { ...snapToWords(c, t.words), id: `${Math.round(c.start * 10)}` };
-      // Jogada vista na tela dentro do clipe: marca e reforça a nota
+      // Jogada vista na tela dentro do clipe: só marca (a nota da fala não é inflada)
       const ev = (opts.events ?? []).filter((e) => e.t >= clip.start - 1 && e.t <= clip.end + 1).sort((a, b) => b.score - a.score)[0];
-      if (ev) {
-        clip.game = { type: ev.type, label: ev.label, score: ev.score };
-        if (ev.score >= 70) clip.score = Math.max(clip.score, Math.round((clip.score + ev.score) / 2) + 5, Math.min(99, ev.score));
+      if (ev) clip.game = { type: ev.type, label: ev.label, score: ev.score };
+      // Reação forte do criador dentro do clipe: reforça um pouco a nota
+      const r = strongestReaction(reactions, clip.start, clip.end);
+      if (r) {
+        clip.reaction = r.why;
+        clip.score = Math.min(99, clip.score + Math.round(r.score * 0.1));
       }
+      clip.kind = ev && ev.score >= 55 && r ? "combo" : "fala";
       all.push(clip);
     }
     onProgress?.((i + 1) / windows.length);
   }
-  // Jogadas fortes vistas na tela que nenhum clipe pegou (ex.: gameplay sem fala) viram clipes também
-  all.push(...clipsFromEvents(opts.events ?? [], prefs, t, [...all, ...exclude], 70));
-  const sorted = all.sort((a, b) => b.score - a.score);
-  // Plano Grátis: no máximo 3 clipes; quantidade escolhida: corta no número pedido
-  return sorted.slice(0, opts.paid ? (count ?? 200) : 3);
+  // Jogadas que nenhum clipe de fala pegou viram uma lista à parte
+  const plays = clipsFromEvents(opts.events ?? [], prefs, t, [...all, ...exclude], 55, reactions);
+  // Mistura por vagas (foco escolhido) — Plano Grátis: no máximo 3; quantidade escolhida: corta no número pedido
+  return mixClips(all, plays, prefs.focus ?? "equilibrado", opts.paid ? (count ?? null) : 3, exclude.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), 0));
+}
+
+function strongestReaction(rs: Reaction[], start: number, end: number): Reaction | undefined {
+  return rs.filter((r) => r.t >= start - 1 && r.t <= end).sort((a, b) => b.score - a.score)[0];
+}
+
+/** Fração das vagas para jogadas em cada foco. */
+const PLAY_SHARE = { falas: 0.2, equilibrado: 0.5, jogadas: 0.7 } as const;
+
+/**
+ * Mistura clipes de fala e de jogada por vagas. Combos (jogada + reação) vêm primeiro.
+ * A ordem segue a proporção do foco; sem limite de quantidade, nenhum clipe de fala é descartado.
+ */
+export function mixClips(speech: Clip[], plays: Clip[], focus: keyof typeof PLAY_SHARE, limit: number | null, rankFrom = 0): Clip[] {
+  const byScore = (a: Clip, b: Clip) => b.score - a.score;
+  const combos = [...speech, ...plays].filter((c) => c.kind === "combo").sort(byScore);
+  const S = speech.filter((c) => c.kind !== "combo").sort(byScore);
+  let P = plays.filter((c) => c.kind !== "combo").sort(byScore);
+  let share: number = PLAY_SHARE[focus];
+  if (!P.length) share = 0;
+  if (!S.length) share = 1;
+  // Sem limite: nunca corta fala; só evita uma enxurrada de jogadas quando o foco não é jogada
+  if (limit === null && share > 0 && share < 0.7) {
+    P = P.slice(0, Math.max(3, Math.ceil(((S.length * share) / (1 - share)) * 1.5)));
+  }
+  const out: Clip[] = [...combos];
+  let nPlay = combos.length;
+  while (S.length || P.length) {
+    const wantPlay = P.length && (!S.length || nPlay / Math.max(1, out.length) < share);
+    const next = wantPlay ? P.shift()! : S.shift()!;
+    if (wantPlay) nPlay++;
+    out.push(next);
+  }
+  const final = limit === null ? out : out.slice(0, limit);
+  return final.map((c, i) => ({ ...c, rank: rankFrom + i }));
 }
 
 /** Ajusta início/fim para não cortar palavras no meio (só se houver fala perto da borda). */
@@ -189,24 +233,40 @@ export async function generatePost(clip: Clip, words: Word[]): Promise<PostCopy>
 }
 
 /** Clipes a partir de jogadas vistas na tela (sem chamar a IA de texto de novo). */
-export function clipsFromEvents(events: GameEvent[], prefs: Prefs, t: Transcript, taken: Array<{ start: number; end: number }>, minScore: number): Clip[] {
+export function clipsFromEvents(
+  events: GameEvent[],
+  prefs: Prefs,
+  t: Transcript,
+  taken: Array<{ start: number; end: number }>,
+  minScore: number,
+  reactions: Reaction[] = [],
+): Clip[] {
   const out: Clip[] = [];
   const target = (prefs.minSec + prefs.maxSec) / 2;
   for (const ev of [...events].filter((e) => e.score >= minScore).sort((a, b) => b.score - a.score)) {
     const busy = [...taken, ...out];
     if (busy.some((o) => ev.t >= o.start - 2 && ev.t <= o.end + 2)) continue;
-    const start = Math.max(0, ev.t - target * 0.6);
-    const c = snapToWords({ start, end: start + target }, t.words);
+    // reação do criador logo depois da jogada (até 10 s): o clipe vai até ela
+    const r = reactions.filter((x) => x.t >= ev.t - 2 && x.t <= ev.t + 10).sort((a, b) => b.score - a.score)[0];
+    let start = Math.max(0, ev.t - target * 0.6);
+    let end = start + target;
+    if (r && r.t + 3 > end) {
+      end = Math.min(r.t + 3, start + prefs.maxSec);
+      start = Math.max(0, Math.min(start, end - target));
+    }
+    const c = snapToWords({ start, end }, t.words);
     if (busy.some((o) => c.start < o.end - 2 && c.end > o.start + 2)) continue;
     const label = ev.label || ev.type;
     out.push({
       ...c,
       id: `${Math.round(c.start * 10)}`,
       title: label.charAt(0).toUpperCase() + label.slice(1),
-      score: Math.min(99, ev.score),
+      score: Math.min(99, ev.score + (r ? Math.round(r.score * 0.12) : 0)),
       reason: `🎮 ${ev.type}`,
       hook: "",
       game: { type: ev.type, label: ev.label, score: ev.score },
+      kind: r ? "combo" : "jogada",
+      reaction: r?.why,
     });
   }
   return out;

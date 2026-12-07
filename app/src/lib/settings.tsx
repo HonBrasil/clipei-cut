@@ -117,6 +117,7 @@ export type Settings = {
   gameNick: string; // nick do jogador nos jogos (opcional, ajuda a IA a achar os SEUS abates)
   hudAreas: Partial<Record<string, { x: number; y: number; s: number }>>; // onde aparecem os avisos de abate, por tipo de jogo
   playExamples: Partial<Record<string, PlayExample[]>>; // "Ensinar uma jogada": exemplos por tipo de jogo
+  focus: "falas" | "equilibrado" | "jogadas"; // mistura de clipes de fala e de jogada
 };
 
 export type WatchSettings = {
@@ -177,6 +178,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gameNick: "",
   hudAreas: {},
   playExamples: {},
+  focus: "equilibrado",
 };
 
 export function allModels(s: Settings): CaptionModel[] {

@@ -585,3 +585,7 @@ select.input { padding-right: 10px; }
 .teachResult.weak { background: #2a2210; border: 1px solid #5c4813; color: #f3dfa3; }
 .teachHits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .teachHits .chip { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
+.comboBadge { background: linear-gradient(90deg, #3a1408, #2a1030); color: #ffb37a; border: 1px solid #6b2c12; }
+.reactBadge { background: #2a2210; color: #f3d27a; border: 1px solid #5c4813; }
+.focusRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.focusRow > span:first-child { font-size: 13.5px; font-weight: 600; }

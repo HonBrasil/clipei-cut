@@ -52,6 +52,9 @@ export type Clip = {
   notes?: ClipNotes; // notas da IA (0-100) que formam a nota de viralidade
   highlights?: Highlight[]; // palavras fortes (com emoji opcional) escolhidas pela IA
   game?: { type: string; label: string; score: number }; // jogada detectada na tela dentro do clipe
+  kind?: "fala" | "jogada" | "combo"; // de onde veio: melhor fala, jogada, ou jogada + reação
+  reaction?: string; // pico de reação do criador dentro do clipe (risada, grito…)
+  rank?: number; // ordem recomendada (mistura de falas e jogadas)
   post?: PostCopy; // texto do post gerado pela IA
   orig?: { start: number; end: number }; // corte original da IA (antes do ajuste manual)
 };
@@ -63,6 +66,7 @@ export type Prefs = {
   maxSec: number;
   count?: number | null; // quantidade escolhida (planos pagos); null = automático
   nick?: string; // nick do jogador (modo jogo)
+  focus?: "falas" | "equilibrado" | "jogadas"; // mistura de clipes de fala e de jogada
   category?: GameCategory; // tipo de vídeo (liga a detecção de jogadas)
 };
 
@@ -85,6 +89,7 @@ export type Project = {
   captionPos?: "topo" | "meio" | "baixo"; // posição da legenda escolhida na tela de clipes
   gameEvents?: GameEvent[]; // jogadas vistas na tela (modo jogo)
   gameStats?: GameStats;
+  reactions?: Array<{ t: number; score: number; why: string }>; // picos de reação do criador (risada, grito…)
   speakers?: [Rect, Rect] | null; // podcast: área de cada pessoa (proporção 9:8), em pixels do vídeo original
   layout?: Layout;
   frameUrl?: string; // quadro de referência (data URL JPEG, salvo junto com o projeto)

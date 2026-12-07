@@ -7,7 +7,7 @@ import { fmtHours, fmtTime } from "../lib/format";
 import type { Prefs, Project } from "../lib/types";
 import { newProjectId } from "../lib/projects";
 import { useSettings } from "../lib/settings";
-import { GAME_CATS, usesNick } from "../lib/gameplay";
+import { GAME_CATS, isGame, usesNick } from "../lib/gameplay";
 
 const VIDEO_EXT = ["mp4", "mkv", "mov", "flv", "webm", "avi", "ts", "m4v"];
 const DURATIONS: Array<{ label: string; prefs: Prefs }> = [
@@ -62,7 +62,7 @@ export function Home({
           `Esse vídeo tem ${fmtTime(video.duration)} e você tem ${fmtHours(credits)} de créditos. Escolha um vídeo menor ou adicione créditos.`,
         );
       }
-      onStart({ id: newProjectId(), createdAt: new Date().toISOString(), video, prefs: { ...DURATIONS[dur].prefs, count: paid ? count : null, category: settings.category ?? "outros", nick: usesNick(settings.category) && settings.gameNick ? settings.gameNick : undefined }, layout: "cam-top" });
+      onStart({ id: newProjectId(), createdAt: new Date().toISOString(), video, prefs: { ...DURATIONS[dur].prefs, count: paid ? count : null, category: settings.category ?? "outros", nick: usesNick(settings.category) && settings.gameNick ? settings.gameNick : undefined, focus: isGame(settings.category) ? settings.focus ?? "equilibrado" : "falas" }, layout: "cam-top" });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -166,6 +166,31 @@ export function Home({
             ? "A IA escolhe os momentos só pelo que foi falado."
             : "Além da fala, a IA procura jogadas na imagem do jogo (abates, gols, vitórias…) — mesmo quando você está calado."}
         </span>
+        {isGame(settings.category) && (
+          <div className="focusRow">
+            <span>Foco dos clipes</span>
+            <div className="seg" role="radiogroup" aria-label="Foco dos clipes">
+              {(
+                [
+                  ["falas", "🎙️ Falas"],
+                  ["equilibrado", "⚖️ Equilibrado"],
+                  ["jogadas", "🎮 Jogadas"],
+                ] as const
+              ).map(([id, label]) => (
+                <button key={id} role="radio" aria-checked={(settings.focus ?? "equilibrado") === id} className={(settings.focus ?? "equilibrado") === id ? "on" : ""} onClick={() => update({ focus: id })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="muted small">
+              {(settings.focus ?? "equilibrado") === "falas"
+                ? "Mais momentos de conversa, zoeira e histórias; poucas jogadas."
+                : (settings.focus ?? "equilibrado") === "jogadas"
+                  ? "Mais lances do jogo; as melhores falas continuam entrando."
+                  : "Metade falas, metade jogadas. Jogada com reação sua vem primeiro."}
+            </span>
+          </div>
+        )}
         {usesNick(settings.category) && (
           <label className="nickRow">
             <span>

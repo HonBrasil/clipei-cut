@@ -221,7 +221,7 @@ export async function toBase64(path: string): Promise<string> {
 }
 
 // ---------- Tudo junto ----------
-export type DetectResult = { events: GameEvent[]; stats: GameStats };
+export type DetectResult = { events: GameEvent[]; stats: GameStats; energy?: number[] };
 
 export async function detectPlays(
   video: VideoInfo,
@@ -262,7 +262,7 @@ export async function detectPlays(
   const free = mergeEvents(spoken, heard);
   const cands = pickCandidates(energy, scenes, video.duration, cat, heard.map((e) => e.t));
   stats.cands = cands.length;
-  if (!cands.length) return { events: free, stats };
+  if (!cands.length) return { events: free, stats, energy };
 
   const dir = await workDir("gameplay");
   const events: GameEvent[] = [];
@@ -301,5 +301,5 @@ export async function detectPlays(
     onProgress?.(0.4 + 0.6 * Math.min(1, (b + BATCH) / cands.length));
   }
   // 3) Junta tudo: narrador + som + IA de visão (fontes que concordam somam confiança)
-  return { events: mergeEvents(events.filter((e) => e.score >= 40), free), stats };
+  return { events: mergeEvents(events.filter((e) => e.score >= 40), free), stats, energy };
 }

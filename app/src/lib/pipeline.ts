@@ -3,7 +3,8 @@
 import { detectWebcam } from "./detect";
 import { extractAudioChunks, extractFrames } from "./ffmpeg";
 import { findClips, transcribe } from "./ai";
-import { detectPlays, isGame } from "./gameplay";
+import { audioEnergy, detectPlays, isGame } from "./gameplay";
+import { reactionMoments } from "./reaction";
 import { saveProject } from "./projects";
 import type { GameEvent, Project } from "./types";
 import type { PlayExample } from "./sound";
@@ -55,6 +56,7 @@ export async function analyzeInBackground(
   await save({ ...p, transcript });
 
   let events: GameEvent[] = [];
+  let energy: number[] | null = null;
   if (isGame(p.prefs.category)) {
     opts.onProgress("gameplay", 0);
     const r = await detectPlays(p.video, p.prefs.category!, (pct) => opts.onProgress("gameplay", pct), {
@@ -64,12 +66,15 @@ export async function analyzeInBackground(
       transcript,
     }).catch((e) => ({ events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } }));
     events = r.events;
+    energy = "energy" in r ? r.energy ?? null : null;
     await save({ ...p, gameEvents: events, gameStats: r.stats });
   }
   if (transcript.words.length < 20 && !events.some((e) => e.score >= 60)) throw new Error("Quase não há fala nesse vídeo.");
 
   opts.onProgress("ai", 0);
-  const clips = await findClips(transcript, p.prefs, (pct) => opts.onProgress("ai", pct), opts.perHour, { paid: opts.paid, events });
-  await save({ ...p, clips });
+  if (!energy) energy = await audioEnergy(p.video).catch(() => null);
+  const reactions = reactionMoments(transcript, energy);
+  const clips = await findClips(transcript, p.prefs, (pct) => opts.onProgress("ai", pct), opts.perHour, { paid: opts.paid, events, reactions });
+  await save({ ...p, clips, reactions });
   return p;
 }

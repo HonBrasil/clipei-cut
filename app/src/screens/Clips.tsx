@@ -27,7 +27,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
   const models = allModels(settings);
   const [modelId, setModelId] = useState(settings.captionModelId);
   const clips = project.clips ?? [];
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(clips.filter((c) => c.score >= 75).map((c) => c.id)));
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(clips.filter((c) => c.score >= 75 || (c.rank !== undefined && c.rank < 3)).map((c) => c.id)));
   const [playing, setPlaying] = useState<Clip | null>(clips[0] ?? null);
   const [captions, setCaptions] = useState(Boolean(project.transcript));
   const [encoder, setEncoder] = useState<Encoder | null>(null);
@@ -50,11 +50,20 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
   const [postState, setPostState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const [copied, setCopied] = useState<string | null>(null);
   const [seekReq, setSeekReq] = useState<{ t: number; n: number } | undefined>(undefined);
-  const [order, setOrder] = useState<"nota" | "video">("nota");
+  const hasRank = clips.some((c) => c.rank !== undefined);
+  const [order, setOrder] = useState<"recomendado" | "nota" | "video">(hasRank ? "recomendado" : "nota");
   const fx: EditOpts = settings.fx ?? { cutSilences: true, cutFillers: true, emojis: true, keywords: true, zoom: true };
   const setFx = (k: keyof EditOpts) => update({ fx: { ...fx, [k]: !fx[k] } });
   const planFor = (c: Clip) => planClip(project.transcript ? wordsForClip(project.transcript.words, c) : [], c.end - c.start, c.highlights, fx);
-  const shown = useMemo(() => (order === "nota" ? [...clips].sort((a, b) => b.score - a.score) : [...clips].sort((a, b) => a.start - b.start)), [clips, order]);
+  const shown = useMemo(
+    () =>
+      order === "recomendado"
+        ? [...clips].sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999) || b.score - a.score)
+        : order === "nota"
+          ? [...clips].sort((a, b) => b.score - a.score)
+          : [...clips].sort((a, b) => a.start - b.start),
+    [clips, order],
+  );
 
   useEffect(() => {
     detectEncoder(settings.useGpu).then(setEncoder).catch(() => setEncoder("libx264"));
@@ -174,7 +183,7 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
     if (!project.transcript) return;
     setMore({ busy: true });
     try {
-      const novos = await findClips(project.transcript, project.prefs, undefined, 8, { paid: true, exclude: clips, count: moreCount, events: project.gameEvents ?? [] });
+      const novos = await findClips(project.transcript, project.prefs, undefined, 8, { paid: true, exclude: clips, count: moreCount, events: project.gameEvents ?? [], reactions: project.reactions ?? [] });
       const ids = new Set(clips.map((c) => c.id));
       const fresh = novos.filter((c) => !ids.has(c.id));
       onChange((p) => ({ ...p, clips: [...(p.clips ?? []), ...fresh] }));
@@ -465,6 +474,11 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
             <div className="clipsOrder">
               <span className="muted small">Ordenar por</span>
               <div className="seg" role="tablist" aria-label="Ordenar clipes">
+                {hasRank && (
+                  <button role="tab" aria-selected={order === "recomendado"} className={order === "recomendado" ? "on" : ""} onClick={() => setOrder("recomendado")} title="Mistura falas e jogadas conforme o foco escolhido">
+                    Recomendados
+                  </button>
+                )}
                 <button role="tab" aria-selected={order === "nota"} className={order === "nota" ? "on" : ""} onClick={() => setOrder("nota")}>
                   Nota viral
                 </button>
@@ -509,7 +523,13 @@ export function Clips(props: { project: Project; paid: boolean; onChange: (fn: (
                 )}
                 <input className="titleInput" value={c.title} aria-label="Título do clipe" onChange={(e) => rename(c.id, e.target.value)} />
                 <span className="muted small" style={{ lineHeight: 1.45 }}>
+                  {c.kind === "combo" && <span className="badge comboBadge" style={{ marginRight: 6 }}>🔥 Jogada + reação</span>}
                   {c.game && <span className="badge gameBadge" style={{ marginRight: 6 }}>🎮 {c.game.label || c.game.type}</span>}
+                  {c.reaction && c.kind !== "combo" && (
+                    <span className="badge reactBadge" style={{ marginRight: 6 }}>
+                      {c.reaction === "risada" ? "😂" : c.reaction === "grito" ? "😱" : "⚡"} {c.reaction}
+                    </span>
+                  )}
                   {c.reason && !c.reason.startsWith("🎮") && <span className="badge ai" style={{ marginRight: 6 }}>{c.reason}</span>}
                   {c.hook && `“${c.hook}”`}
                 </span>

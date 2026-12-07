@@ -3,7 +3,8 @@ import { Icon } from "../components/Icon";
 import { extractAudioChunks, extractFrames } from "../lib/ffmpeg";
 import { detectWebcam } from "../lib/detect";
 import { ApiError, clipsFromEvents, findClips, transcribe } from "../lib/ai";
-import { detectPlays, HUD, isGame, type HudBox } from "../lib/gameplay";
+import { audioEnergy, detectPlays, HUD, isGame, type HudBox } from "../lib/gameplay";
+import { reactionMoments } from "../lib/reaction";
 import type { PlayExample } from "../lib/sound";
 import { TeachPlay } from "../components/TeachPlay";
 import { fmtTime } from "../lib/format";
@@ -99,6 +100,7 @@ export function Analysis(props: {
         }
         // 4) Jogadas na tela (modo jogo): picos de áudio + mudanças de imagem no PC, e a IA olha só esses momentos
         let events = project.gameEvents;
+        let energy: number[] | null = null;
         if (isGame(project.prefs.category) && !events) {
           set("gameplay", { status: "doing", pct: 0 });
           const r = await detectPlays(video, project.prefs.category!, (pct) => set("gameplay", { status: "doing", pct }), {
@@ -112,6 +114,7 @@ export function Analysis(props: {
           });
           if (cancelled) return;
           events = r.events;
+          energy = "energy" in r ? r.energy ?? null : null;
           onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats }));
         }
         set("gameplay", { status: "done" });
@@ -119,10 +122,13 @@ export function Analysis(props: {
           throw new Error("Quase não há fala nesse vídeo, então a IA não consegue escolher momentos.");
         }
 
-        // 5) IA escolhe os clipes
+        // 5) IA escolhe os clipes (com os picos de reação do criador como pista)
         set("ai", { status: "doing", pct: 0 });
+        if (!energy) energy = await audioEnergy(video).catch(() => null);
+        const reactions = reactionMoments(transcript, energy);
+        onChange((p) => ({ ...p, reactions }));
         const perHour = { poucos: 4, equilibrado: 8, muitos: 14 }[settings.clipsAmount];
-        const clips = await findClips(transcript, project.prefs, (pct) => set("ai", { status: "doing", pct }), perHour, { paid, events: events ?? [] });
+        const clips = await findClips(transcript, project.prefs, (pct) => set("ai", { status: "doing", pct }), perHour, { paid, events: events ?? [], reactions });
         if (cancelled) return;
         set("ai", { status: "done" });
         onChange((p) => ({ ...p, clips }));
@@ -172,7 +178,8 @@ export function Analysis(props: {
         transcript: project.transcript,
       });
       const current = project.clips ?? [];
-      const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55);
+      const rankFrom = current.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), current.length);
+      const novos = clipsFromEvents(r.events, project.prefs, project.transcript, current, 55, project.reactions ?? []).map((c, i) => ({ ...c, rank: rankFrom + i }));
       onChange((p) => ({ ...p, gameEvents: r.events, gameStats: r.stats, clips: [...(p.clips ?? []), ...novos] }));
       setRedo({
         busy: false,
