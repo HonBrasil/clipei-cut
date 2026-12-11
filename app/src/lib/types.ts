@@ -73,7 +73,7 @@ export type Prefs = {
 export type GameCategory = "fps" | "br" | "moba" | "esportes" | "luta" | "terror" | "outros" | "conversa";
 /** Jogada vista na tela pela IA (tempo no vídeo original). */
 /** Diagnóstico da busca de jogadas (para mostrar ao usuário o que aconteceu). */
-export type GameStats = { cands: number; analyzed: number; failed: number; error?: string; custom?: boolean; announcer?: number; sound?: number };
+export type GameStats = { cands: number; analyzed: number; failed: number; error?: string; custom?: boolean; announcer?: number; sound?: number; second?: number };
 export type GameEvent = { t: number; score: number; type: string; label: string };
 
 export type Project = {

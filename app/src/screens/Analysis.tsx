@@ -109,6 +109,7 @@ export function Analysis(props: {
             hud: hudRef.current,
             examples: examplesRef.current,
             transcript,
+            paid,
           }).catch((e) => {
             console.warn("jogadas", e);
             return { events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } as GameStats };
@@ -183,6 +184,7 @@ export function Analysis(props: {
         hud: hudRef.current,
         examples: withExamples ?? examplesRef.current,
         transcript: project.transcript,
+        paid,
       });
       const current = project.clips ?? [];
       const rankFrom = current.reduce((m, c) => Math.max(m, (c.rank ?? -1) + 1), current.length);
@@ -361,7 +363,8 @@ export function Analysis(props: {
                 <span className="small muted" role="status">
                   Última busca: {project.gameStats.analyzed} de {project.gameStats.cands} momentos analisados pela IA
                   {project.gameStats.announcer !== undefined && ` · ${project.gameStats.announcer} falas do narrador`}
-                  {project.gameStats.sound !== undefined && examples.some((e) => e.cells) && ` · ${project.gameStats.sound} sons iguais ao exemplo`} · {project.gameEvents?.length ?? 0} jogada
+                  {project.gameStats.sound !== undefined && examples.some((e) => e.cells) && ` · ${project.gameStats.sound} sons iguais ao exemplo`}
+                  {!!project.gameStats.second && ` · ${project.gameStats.second} revistos pela segunda opinião`} · {project.gameEvents?.length ?? 0} jogada
                   {(project.gameEvents?.length ?? 0) === 1 ? "" : "s"}
                   {project.gameStats.failed > 0 && (
                     <span style={{ color: "var(--red-text)" }}>

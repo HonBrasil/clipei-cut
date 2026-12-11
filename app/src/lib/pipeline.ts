@@ -65,6 +65,7 @@ export async function analyzeInBackground(
       hud: opts.hudAreas?.[p.prefs.category!] ?? null,
       examples: opts.playExamples?.[p.prefs.category!] ?? [],
       transcript,
+      paid: opts.paid,
     }).catch((e) => ({ events: [] as GameEvent[], stats: { cands: 0, analyzed: 0, failed: 0, error: String(e) } }));
     events = r.events;
     energy = "energy" in r ? r.energy ?? null : null;

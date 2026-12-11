@@ -4,7 +4,8 @@ import { admin, corsHeaders, env, fail, json, requireUser } from "../_shared/com
 
 const MAX_FRAMES = 8;
 const MAX_B64 = 480_000; // ~350 KB por imagem (1280×720 JPEG)
-const DAILY = { paid: 2400, free: 200 }; // imagens por dia
+const DAILY = { paid: 2400, free: 200 }; // imagens por dia (triagem com o modelo barato)
+const DAILY_SECOND = 60; // imagens por dia na "segunda opinião" (modelo mais forte, só planos pagos)
 
 // O que o zoom do HUD mostra em cada categoria (o app recorta o mesmo canto)
 const HUD: Record<string, string> = {
@@ -50,8 +51,17 @@ Deno.serve(async (req) => {
   const paid = prof?.plan && prof.plan !== "free";
   const since = new Date(Date.now() - 86400_000).toISOString();
   const { data: used } = await db.from("usage_events").select("audio_seconds").eq("user_id", user.id).eq("kind", "vision").gte("created_at", since);
-  const usedN = (used ?? []).reduce((n, r) => n + Number(r.audio_seconds ?? 0), 0);
-  if (usedN + frames.length > (paid ? DAILY.paid : DAILY.free)) return fail("limite", "Limite diário da detecção de jogadas atingido. A análise segue só pela fala.", 429);
+  // Segunda opinião: só os momentos mais promissores vão para o modelo mais forte (planos pagos, com teto diário)
+  const second = body.second === true;
+  if (second) {
+    if (!paid) return fail("plano", "A segunda opinião é dos planos pagos.", 403);
+    const { data: used2 } = await db.from("usage_events").select("audio_seconds").eq("user_id", user.id).eq("kind", "vision2").gte("created_at", since);
+    const n2 = (used2 ?? []).reduce((n, r) => n + Number(r.audio_seconds ?? 0), 0);
+    if (n2 + frames.length > DAILY_SECOND) return fail("limite", "Limite diário da segunda opinião atingido.", 429);
+  } else {
+    const usedN = (used ?? []).reduce((n, r) => n + Number(r.audio_seconds ?? 0), 0);
+    if (usedN + frames.length > (paid ? DAILY.paid : DAILY.free)) return fail("limite", "Limite diário da detecção de jogadas atingido. A análise segue só pela fala.", 429);
+  }
 
   const content: unknown[] = [];
   // Exemplo real de jogada neste jogo, marcado pelo próprio jogador ("Ensinar uma jogada")
@@ -88,7 +98,11 @@ Deno.serve(async (req) => {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: env("ANTHROPIC_MODEL", "claude-haiku-5-5"), max_tokens: 1200, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({
+      model: second ? env("VISION_SECOND_MODEL", "claude-sonnet-5-5") : env("ANTHROPIC_MODEL", "claude-haiku-5-5"),
+      max_tokens: 1200,
+      messages: [{ role: "user", content }],
+    }),
   });
   if (!res.ok) {
     console.error("visão Anthropic", res.status, (await res.text()).slice(0, 300));
@@ -103,13 +117,14 @@ Deno.serve(async (req) => {
     console.error("visão: resposta não JSON", text.slice(0, 200));
   }
 
-  await db.from("usage_events").insert({ user_id: user.id, kind: "vision", audio_seconds: frames.length, provider: "anthropic" });
+  await db.from("usage_events").insert({ user_id: user.id, kind: second ? "vision2" : "vision", audio_seconds: frames.length, provider: "anthropic" });
 
   const events = (parsed.momentos ?? [])
-    .filter((m) => m?.jogada === true && Number.isInteger(m?.i) && frames[m.i as number])
+    .filter((m) => Number.isInteger(m?.i) && frames[m.i as number] && (m?.jogada === true || second))
     .map((m) => ({
       t: frames[m.i as number].t,
-      score: Math.max(0, Math.min(100, Math.round(Number(m.forca) || 0))),
+      // na segunda opinião, "não é jogada" volta com nota 0 (o app usa para descartar o falso positivo)
+      score: m?.jogada === true ? Math.max(0, Math.min(100, Math.round(Number(m.forca) || 0))) : 0,
       type: String(m.tipo ?? "jogada").slice(0, 30),
       label: String(m.descricao ?? "").slice(0, 80),
     }));

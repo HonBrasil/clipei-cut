@@ -227,7 +227,7 @@ export async function detectPlays(
   video: VideoInfo,
   cat: GameCategory,
   onProgress?: (p: number) => void,
-  opts: { nick?: string; hud?: HudBox | null; examples?: PlayExample[]; transcript?: Transcript } = {},
+  opts: { nick?: string; hud?: HudBox | null; examples?: PlayExample[]; transcript?: Transcript; paid?: boolean } = {},
 ): Promise<DetectResult> {
   const stats: GameStats = { cands: 0, analyzed: 0, failed: 0, custom: !!opts.hud };
   if (!isGame(cat)) return { events: [], stats };
@@ -265,15 +265,28 @@ export async function detectPlays(
   if (!cands.length) return { events: free, stats, energy };
 
   const dir = await workDir("gameplay");
-  const events: GameEvent[] = [];
+  let events: GameEvent[] = [];
+  const imgs = new Map<number, string>(); // momento → imagem já enviada (reaproveitada na segunda opinião)
   const BATCH = 6;
+  const visionCall = async (frames: Array<{ t: number; img: string }>, second: boolean) => {
+    const res = await fetch(fnUrl("vision"), {
+      method: "POST",
+      headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+      body: JSON.stringify({ category: cat, frames, nick: (opts.nick ?? "").trim().slice(0, 32), customHud: !!opts.hud, reference, second }),
+    });
+    return ((await parse(res)) as { events: GameEvent[] }).events ?? [];
+  };
   for (let b = 0; b < cands.length; b += BATCH) {
     const group = cands.slice(b, b + BATCH);
     const frames: Array<{ t: number; img: string }> = [];
     for (let k = 0; k < group.length; k++) {
       try {
         const p = await sheet(video, group[k], hud, dir, b + k);
-        if (p) frames.push({ t: group[k], img: await toBase64(p) });
+        if (p) {
+          const img = await toBase64(p);
+          frames.push({ t: group[k], img });
+          imgs.set(group[k], img);
+        }
         else stats.failed++;
       } catch (e) {
         stats.failed++;
@@ -282,13 +295,7 @@ export async function detectPlays(
     }
     if (frames.length) {
       try {
-        const res = await fetch(fnUrl("vision"), {
-          method: "POST",
-          headers: { ...(await authHeaders()), "Content-Type": "application/json" },
-          body: JSON.stringify({ category: cat, frames, nick: (opts.nick ?? "").trim().slice(0, 32), customHud: !!opts.hud, reference }),
-        });
-        const data = (await parse(res)) as { events: GameEvent[] };
-        events.push(...(data.events ?? []));
+        events.push(...(await visionCall(frames, false)));
         stats.analyzed += frames.length;
       } catch (e) {
         stats.failed += frames.length;
@@ -298,7 +305,42 @@ export async function detectPlays(
         if (String(e).includes("limite")) break;
       }
     }
-    onProgress?.(0.4 + 0.6 * Math.min(1, (b + BATCH) / cands.length));
+    onProgress?.(0.4 + (opts.paid ? 0.45 : 0.6) * Math.min(1, (b + BATCH) / cands.length));
+  }
+
+  // 2b) Segunda opinião (planos pagos): o modelo mais forte revê só os momentos que importam —
+  // notas médias (dúvida) e momentos em que o som/narrador indicam jogada mas a triagem disse "não".
+  if (opts.paid && imgs.size) {
+    const haiku = new Map(events.map((e) => [e.t, e.score]));
+    const near = (t: number, list: GameEvent[]) => list.some((e) => Math.abs(e.t - t) <= 4);
+    const n = Math.min(60, Math.max(5, Math.ceil((video.duration / 3600) * 15)));
+    const pick = [...imgs.keys()]
+      .map((t) => {
+        const h = haiku.get(t) ?? 0;
+        const local = near(t, heard) || near(t, spoken);
+        const v = (h >= 40 ? 100 - Math.abs(h - 65) : 0) + (local && h < 40 ? 80 : 0) + h * 0.2;
+        return { t, v };
+      })
+      .filter((x) => x.v > 0)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, n)
+      .map((x) => x.t);
+    let reviewed = 0;
+    for (let b = 0; b < pick.length; b += BATCH) {
+      const frames = pick.slice(b, b + BATCH).map((t) => ({ t, img: imgs.get(t)! }));
+      try {
+        const second = await visionCall(frames, true);
+        const ts = new Set(frames.map((f) => f.t));
+        // a opinião do modelo mais forte substitui a da triagem nesses momentos
+        events = events.filter((e) => !ts.has(e.t)).concat(second.filter((e) => e.score > 0));
+        reviewed += frames.length;
+      } catch (e) {
+        console.warn("segunda opinião", e);
+        break; // sem plano, limite diário ou falha: fica a triagem
+      }
+      onProgress?.(0.85 + 0.15 * Math.min(1, (b + BATCH) / pick.length));
+    }
+    stats.second = reviewed;
   }
   // 3) Junta tudo: narrador + som + IA de visão (fontes que concordam somam confiança)
   return { events: mergeEvents(events.filter((e) => e.score >= 40), free), stats, energy };
