@@ -23,6 +23,30 @@ type Cand = { i: number; dur: number; kind: string; text: string; game: string; 
 
 const clean = (s: unknown, n: number) => String(s ?? "").replace(/[\r\n]+/g, " ").slice(0, n);
 
+// Formato da resposta garantido pelo provedor: quando a resposta termina normalmente, é sempre este JSON.
+const SCHEMA = {
+  type: "object",
+  properties: {
+    clipes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          i: { type: "integer" },
+          keep: { type: "boolean" },
+          nota: { type: "integer" },
+          titulo: { type: "string" },
+          gancho: { type: "string" },
+        },
+        required: ["i", "keep", "nota", "titulo", "gancho"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["clipes"],
+  additionalProperties: false,
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return fail("metodo", "Use POST.", 405);
@@ -85,24 +109,48 @@ Deno.serve(async (req) => {
   });
 
   const model = env("JUDGE_MODEL", env("ANTHROPIC_MODEL", "claude-haiku-5-5"));
+  // O modelo raciocina antes de responder e esse raciocínio conta no limite de tokens. O limite antigo
+  // (200 + 90 por candidato) acabava no raciocínio e a resposta vinha sem texto nenhum.
+  // Agora há folga para o raciocínio e ~160 tokens por candidato na resposta.
+  const maxTokens = Math.min(24000, 3000 + cands.length * 160);
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model, max_tokens: Math.min(8000, 200 + cands.length * 90), messages: [{ role: "user", content }] }),
+    body: JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      output_config: { effort: env("JUDGE_EFFORT", "low"), format: { type: "json_schema", schema: SCHEMA } },
+      messages: [{ role: "user", content }],
+    }),
   });
   if (!res.ok) {
     console.error("juiz Anthropic", res.status, (await res.text()).slice(0, 300));
     return fail("provedor", "O juiz final não respondeu.", 502);
   }
   const data = await res.json();
+  const uso = {
+    model,
+    stop: String(data.stop_reason ?? ""),
+    cands: cands.length,
+    imgs,
+    max_tokens: maxTokens,
+    in: data.usage?.input_tokens ?? null,
+    out: data.usage?.output_tokens ?? null,
+  };
+  // Só "end_turn" é resposta completa; "max_tokens" (cortada) e "refusal" (recusada) não têm JSON utilizável.
+  if (uso.stop !== "end_turn") {
+    console.error("juiz: resposta incompleta", JSON.stringify(uso));
+    return fail("provedor", "O juiz final não concluiu a resposta.", 502);
+  }
   const text: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   let parsed: { clipes?: Array<Record<string, unknown>> } = {};
   try {
     parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
   } catch {
-    console.error("juiz: resposta não JSON", text.slice(0, 200));
+    console.error("juiz: resposta não JSON", JSON.stringify(uso), text.slice(0, 200));
     return fail("provedor", "O juiz final respondeu em formato inválido.", 502);
   }
+  console.log("juiz ok", JSON.stringify(uso));
   await db.from("usage_events").insert({
     user_id: user.id,
     kind: "judge",
