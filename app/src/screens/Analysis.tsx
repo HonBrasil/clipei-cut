@@ -94,9 +94,10 @@ export function Analysis(props: {
 
           set("transcribe", { status: "doing", pct: 0 });
           transcript = await transcribe(chunks, settings.language, (pct) => set("transcribe", { status: "doing", pct }), onCredits);
-          if (cancelled) return;
           const saved = transcript;
+          // guarda mesmo se a tela foi fechada: a transcrição já descontou as horas
           onChange((p) => ({ ...p, transcript: saved }));
+          if (cancelled) return;
           set("transcribe", { status: "done" });
         }
         // 4) Jogadas na tela (modo jogo): picos de áudio + mudanças de imagem no PC, e a IA olha só esses momentos

@@ -48,3 +48,9 @@ export async function loadProject(id: string): Promise<Project | null> {
     return null;
   }
 }
+
+/** Altera um projeto que não está mais aberto na tela. Se ele foi apagado, não faz nada. */
+export async function patchSavedProject(id: string, fn: (p: Project) => Project): Promise<void> {
+  const p = await loadProject(id);
+  if (p) await saveProject(fn(p));
+}
