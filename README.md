@@ -1,7 +1,7 @@
 # Clipei Cut
 
 App para Windows da **Clipei Studio Digital** que transforma lives, gameplays e podcasts em clipes verticais com IA.
-O vídeo **nunca sai do PC** do usuário: só o áudio vai para a IA, que transcreve e escolhe os melhores momentos.
+O **arquivo do vídeo fica no PC** do usuário: para a IA vão o áudio, a transcrição e imagens paradas de alguns momentos, e ela escolhe os melhores clipes.
 O corte, o layout (webcam em cima) e a legenda animada são feitos localmente com FFmpeg.
 
 ## Como funciona
@@ -14,8 +14,9 @@ PC do usuário (app Tauri)                         Servidor (Supabase)          
 3. Extrai só o áudio (FFmpeg) ──── pedaços ────▶  transcribe ─────────────────────▶ Groq (Whisper)
                                                    └ confere e desconta créditos
 4. Envia a transcrição em texto ──────────────▶  analyze ────────────────────────▶ Claude Haiku
-5. Recebe os clipes sugeridos ◀────────────────── (início, fim, título, nota)
-6. Corta, monta 9:16 e grava a legenda (FFmpeg + placa de vídeo)
+5. Envia imagens de alguns momentos ──────────▶  vision (jogos) e judge ─────────▶ Claude
+6. Recebe os clipes sugeridos ◀────────────────── (início, fim, título, nota)
+7. Corta, monta 9:16 e grava a legenda (FFmpeg + placa de vídeo)
 ```
 
 As chaves das IAs ficam só no servidor e nunca dentro do app.
@@ -98,7 +99,7 @@ npm run tauri dev
 - O FFmpeg empacotado é a build GPL do BtbN (usado como programa separado). Revisar a licença antes da venda comercial.
 - Créditos são contados em segundos de áudio transcrito. Novos usuários ganham 1 hora no beta.
 
-## Planos e pagamentos (Mercado Pago)
+## Planos e pagamentos (InfinitePay)
 
 | Produto | Preço | Horas |
 |---|---|---|
@@ -109,13 +110,14 @@ npm run tauri dev
 | +5 horas | R$ 24,90 | não vencem |
 | +20 horas | R$ 69,90 | não vencem |
 
-Os preços já embutem a pior taxa do Mercado Pago (4,99%). O catálogo oficial fica em
+O catálogo oficial de preços fica em
 `supabase/functions/_shared/catalog.ts` (o app nunca define o preço).
 
-Fluxo: app → função `checkout` → Mercado Pago (cartão recorrente ou pagamento único/Pix) →
-aviso em `mp-webhook` → confere o pagamento na API → `apply_purchase` libera plano/horas.
-Cada pagamento é aplicado uma única vez (tabela `payments`).
+Fluxo: app → função `checkout` → link da InfinitePay (Pix ou cartão) → aviso em `ip-webhook` →
+confere o pagamento na InfinitePay (`payment_check`) → `apply_purchase` libera plano/horas.
+Os planos são pré-pagos, sem cobrança automática. Cada pagamento é aplicado uma única vez (tabela `payments`).
 
-Segredos no Supabase (Edge Functions › Secrets): `MP_ACCESS_TOKEN` e, opcional, `MP_WEBHOOK_SECRET`.
-Aviso (webhook) a cadastrar no Mercado Pago: `https://cnnouuyaduqwdrhkxpkx.supabase.co/functions/v1/mp-webhook`
-com os eventos **Pagamentos** e **Planos e assinaturas**.
+Segredos no Supabase (Edge Functions › Secrets): `INFINITEPAY_HANDLE` e, opcional, `INFINITEPAY_API_KEY`.
+
+As funções do Mercado Pago (`mp-webhook`, `cancel-subscription`, `MP_ACCESS_TOKEN`) continuam no servidor como
+reserva: o `checkout` só as usa se `INFINITEPAY_HANDLE` não estiver configurado.

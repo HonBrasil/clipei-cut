@@ -436,7 +436,7 @@ export function Analysis(props: {
             {ready ? `Ver ${project.clips!.length} clipes` : "Aguarde a análise…"} <Icon name="arrow" />
           </button>
           <span className="muted small" style={{ textAlign: "center" }}>
-            Usa {fmtTime(video.duration)} dos seus créditos · só o áudio é enviado para a IA
+            Usa {fmtTime(video.duration)} dos seus créditos · para a IA vão o áudio e imagens de alguns momentos
           </span>
         </section>
       </div>

@@ -1,9 +1,9 @@
 // Registra que o usuário aceitou a versão atual dos Termos e da Política de privacidade.
 import { admin, corsHeaders, fail, json, requireUser } from "../_shared/common.ts";
 
-const VERSAO_ATUAL = "2026-11-26";
+const VERSAO_ATUAL = "2026-12-26";
 // Versões aceitas (apps ainda não atualizados enviam a anterior)
-const ACEITAS = ["2026-11-21", VERSAO_ATUAL];
+const ACEITAS = ["2026-11-21", "2026-11-26", VERSAO_ATUAL];
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });

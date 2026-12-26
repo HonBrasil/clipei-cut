@@ -327,7 +327,7 @@ export function Config(props: {
             <div className="note" style={{ flex: "1 1 340px", alignItems: "flex-start" }}>
               <Icon name="shield" size={20} color="#4ade80" />
               <span style={{ lineHeight: 1.55 }}>
-                Seus vídeos nunca saem do computador. Para a IA vai apenas o áudio, que o Clipei Cut não guarda. As transcrições ficam salvas só neste PC, dentro de cada projeto.
+                O arquivo do vídeo fica no seu computador. Para a IA vão o áudio, o texto transcrito e imagens paradas de alguns momentos, que podem mostrar sua webcam e o chat. O Clipei Cut não guarda nada disso nos servidores. As transcrições ficam salvas só neste PC, dentro de cada projeto.
               </span>
             </div>
             <div style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 10 }}>
