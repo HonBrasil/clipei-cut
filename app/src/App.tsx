@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { acceptTerms, claimTrial, fetchAccount, type Account, type TrialStatus } from "./lib/account";
@@ -20,7 +20,7 @@ import { Library } from "./screens/Library";
 import { Captions } from "./screens/Captions";
 import { Exports } from "./screens/Exports";
 import { Config } from "./screens/Config";
-import { loadProject, saveProject } from "./lib/projects";
+import { loadProject, patchSavedProject, saveProject } from "./lib/projects";
 import { useOnline } from "./lib/online";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -121,7 +121,19 @@ export function App() {
     return () => clearTimeout(t);
   }, [project]);
 
-  const update = useCallback((fn: (p: Project) => Project) => setProject((p) => (p ? fn(p) : p)), []);
+  // Cada tela altera só o projeto que abriu. Uma busca que termina depois que outro projeto foi aberto
+  // (ex.: "gerar mais clipes") é guardada no projeto dela, nunca no que está na tela.
+  const projectId = project?.id;
+  const openId = useRef(projectId);
+  openId.current = projectId;
+  const update = useMemo(
+    () => (fn: (p: Project) => Project) => {
+      if (!projectId) return;
+      if (openId.current === projectId) setProject((p) => (p?.id === projectId ? fn(p) : p));
+      else patchSavedProject(projectId, fn).catch((e) => console.error("Falha ao salvar projeto", e));
+    },
+    [projectId],
+  );
 
   if (!ready) return null;
   if (!session)
@@ -216,6 +228,7 @@ export function App() {
         )}
         {screen === "analysis" && project && (
           <Analysis
+            key={project.id}
             project={project}
             online={online}
             paid={paid}
@@ -225,7 +238,7 @@ export function App() {
             onDone={() => setScreen("clips")}
           />
         )}
-        {screen === "clips" && project && <Clips project={project} paid={paid} onChange={update} onBack={() => setScreen("analysis")} onPlans={() => setScreen("plans")} />}
+        {screen === "clips" && project && <Clips key={project.id} project={project} paid={paid} onChange={update} onBack={() => setScreen("analysis")} onPlans={() => setScreen("plans")} />}
       </main>
       <UpdateDialog online={online} />
       {tourOpen && screen === "home" && (
