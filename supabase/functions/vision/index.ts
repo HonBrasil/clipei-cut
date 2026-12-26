@@ -28,6 +28,30 @@ const CAT: Record<string, string> = {
   outros: "jogo (qualquer gênero). Jogadas: vitória ou derrota, conquista/troféu na tela, chefão derrotado, acidente engraçado, explosão, momento inesperado, tela de fim de partida.",
 };
 
+// Formato da resposta garantido pelo provedor: quando a resposta termina normalmente, é sempre este JSON.
+const SCHEMA = {
+  type: "object",
+  properties: {
+    momentos: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          i: { type: "integer" },
+          jogada: { type: "boolean" },
+          forca: { type: "integer" },
+          tipo: { type: "string" },
+          descricao: { type: "string" },
+        },
+        required: ["i", "jogada", "forca", "tipo", "descricao"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["momentos"],
+  additionalProperties: false,
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return fail("metodo", "Use POST.", 405);
@@ -95,12 +119,17 @@ Deno.serve(async (req) => {
       `Responda só JSON, um item por imagem numerada (o EXEMPLO não entra): {"momentos":[{"i":0,"jogada":true,"forca":0-100,"tipo":"palavra curta, ex.: triple kill","descricao":"até 8 palavras, em português"}]}`,
   });
 
+  const model = second ? env("VISION_SECOND_MODEL", "claude-sonnet-5-5") : env("ANTHROPIC_MODEL", "claude-haiku-5-5");
+  // O raciocínio do modelo conta neste limite. Com o valor antigo (1200) sobrava pouco para a resposta,
+  // que podia vir cortada no meio, e o lote inteiro de imagens se perdia sem aviso.
+  const maxTokens = 4000 + frames.length * 160;
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: second ? env("VISION_SECOND_MODEL", "claude-sonnet-5-5") : env("ANTHROPIC_MODEL", "claude-haiku-5-5"),
-      max_tokens: 1200,
+      model,
+      max_tokens: maxTokens,
+      output_config: { format: { type: "json_schema", schema: SCHEMA } },
       messages: [{ role: "user", content }],
     }),
   });
@@ -109,15 +138,33 @@ Deno.serve(async (req) => {
     return fail("provedor", "A IA de visão não respondeu.", 502);
   }
   const data = await res.json();
+  // As imagens já foram cobradas pelo provedor: contam no limite diário mesmo se a resposta não servir
+  await db.from("usage_events").insert({ user_id: user.id, kind: second ? "vision2" : "vision", audio_seconds: frames.length, provider: "anthropic" });
+
+  const uso = {
+    model,
+    stop: String(data.stop_reason ?? ""),
+    second,
+    imgs: frames.length,
+    max_tokens: maxTokens,
+    in: data.usage?.input_tokens ?? null,
+    out: data.usage?.output_tokens ?? null,
+  };
+  // Erro em vez de lista vazia: assim o app conta o lote como falha e, na segunda opinião, mantém a triagem.
+  // Só "end_turn" é resposta completa; "max_tokens" (cortada) e "refusal" (recusada) não têm JSON utilizável.
+  if (uso.stop !== "end_turn") {
+    console.error("visão: resposta incompleta", JSON.stringify(uso));
+    return fail("provedor", "A IA de visão não concluiu a resposta.", 502);
+  }
   const text: string = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   let parsed: { momentos?: Array<Record<string, unknown>> } = {};
   try {
     parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
   } catch {
-    console.error("visão: resposta não JSON", text.slice(0, 200));
+    console.error("visão: resposta não JSON", JSON.stringify(uso), text.slice(0, 200));
+    return fail("provedor", "A IA de visão respondeu em formato inválido.", 502);
   }
-
-  await db.from("usage_events").insert({ user_id: user.id, kind: second ? "vision2" : "vision", audio_seconds: frames.length, provider: "anthropic" });
+  console.log("visão ok", JSON.stringify(uso));
 
   const events = (parsed.momentos ?? [])
     .filter((m) => Number.isInteger(m?.i) && frames[m.i as number] && (m?.jogada === true || second))
