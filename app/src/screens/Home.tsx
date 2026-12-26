@@ -103,7 +103,7 @@ export function Home({
           </h1>
         </div>
         <div className="note" style={{ borderRadius: 99 }}>
-          <Icon name="shield" size={16} color="#4ade80" /> Seu vídeo nunca sai do seu PC
+          <Icon name="shield" size={16} color="#4ade80" /> O arquivo do vídeo fica no seu PC
         </div>
       </header>
 
@@ -163,7 +163,7 @@ export function Home({
         </div>
         <span className="muted small">
           {settings.category === "conversa"
-            ? "A IA escolhe os momentos só pelo que foi falado."
+            ? "A IA escolhe os momentos pelo que foi falado, com apoio de algumas imagens do vídeo."
             : "Além da fala, a IA procura jogadas na imagem do jogo (abates, gols, vitórias…) — mesmo quando você está calado."}
         </span>
         {isGame(settings.category) && (
@@ -222,7 +222,7 @@ export function Home({
             </button>
           ))}
         </div>
-        <span className="muted small">A legenda em português é gerada automaticamente. Só o áudio vai para a IA.</span>
+        <span className="muted small">A legenda em português é gerada automaticamente. Para a IA vão o áudio e imagens de alguns momentos, nunca o arquivo do vídeo.</span>
       </section>
 
       <section data-tour="quantidade" className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="qtd">

@@ -19,7 +19,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "drop",
     title: "1. Escolha o vídeo",
-    text: "Clique aqui ou arraste um vídeo do seu computador. Ele não é enviado para a internet: só o áudio vai para a IA.",
+    text: "Clique aqui ou arraste um vídeo do seu computador. O arquivo fica no seu PC: para a IA vão só o áudio e imagens de alguns momentos.",
   },
   {
     target: "duracao",

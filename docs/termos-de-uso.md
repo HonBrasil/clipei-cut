@@ -1,10 +1,10 @@
 # Termos de uso
-*Última atualização: 21 de novembro de 2026*
+*Última atualização: 26 de dezembro de 2026*
 
 ## 1. Quem somos e o que é o Clipei Cut
 O Clipei Cut é um aplicativo para Windows oferecido por Clipei Studio Digital ("Clipei", "nós").
 
-O aplicativo usa inteligência artificial para encontrar os melhores momentos de vídeos (lives, gameplays, podcasts) e gerar clipes curtos com legenda. O vídeo é processado no seu computador; apenas o áudio é enviado aos nossos servidores para transcrição e análise.
+O aplicativo usa inteligência artificial para encontrar os melhores momentos de vídeos (lives, gameplays, podcasts) e gerar clipes curtos com legenda. O corte, o formato e a legenda são feitos no seu computador, e o arquivo do vídeo não é enviado. Para a análise, o aplicativo envia aos nossos servidores e aos fornecedores de IA o áudio, o texto transcrito e imagens paradas de alguns momentos do vídeo, como explica a Política de privacidade.
 
 Ao criar uma conta ou usar o aplicativo, você concorda com estes Termos e com a Política de privacidade. Se não concordar, não use o Clipei Cut.
 
@@ -26,13 +26,11 @@ Clipes exportados no plano Grátis saem em 720p e com o selo "Feito com Clipei C
 ## 4. Planos, pagamentos e renovação
 Os planos pagos dão direito a um número de horas de análise por mês, conforme descrito no aplicativo no momento da compra. As horas do plano não acumulam de um mês para o outro. Horas avulsas não vencem.
 
-Os pagamentos são processados pelo Mercado Pago. Não temos acesso aos dados completos do seu cartão.
+Os pagamentos, por Pix ou cartão, são processados pela InfinitePay (CloudWalk). Não temos acesso aos dados completos do seu cartão.
 
-Assinaturas mensais no cartão renovam automaticamente até serem canceladas. Você pode cancelar a renovação a qualquer momento em Configurações; o plano continua ativo até o fim do período já pago.
+Os planos são pré-pagos (mensal ou anual): não há cobrança automática. Para continuar com o plano, renove pelo app antes do vencimento; o novo período soma ao que já existe.
 
-Pagamentos únicos (Pix, plano anual ou horas avulsas) valem pelo período ou quantidade contratada e não renovam sozinhos.
-
-Os preços podem mudar. Mudanças não afetam períodos já pagos e serão avisadas com antecedência para assinaturas ativas.
+Os preços podem mudar. Mudanças não afetam períodos já pagos e serão avisadas com antecedência a quem tem plano ativo.
 
 
 ## 5. Arrependimento e reembolso
@@ -73,4 +71,3 @@ Podemos atualizar estes Termos. Quando a mudança for relevante, pediremos que v
 Estes Termos seguem as leis do Brasil. Fica eleito o foro do domicílio do consumidor para resolver qualquer questão.
 
 Contato: WhatsApp +55 62 99868-9137.
-

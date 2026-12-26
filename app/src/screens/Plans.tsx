@@ -266,7 +266,7 @@ export function Plans({ account, onAccount, onGroup }: { account: Account | null
       </section>
 
       <span className="muted small">
-        Pagamentos processados pela InfinitePay. O Clipei Cut não vê nem guarda os dados do seu cartão. Os planos são pré-pagos: nada é cobrado automaticamente — para continuar, é só renovar. Assinaturas antigas no cartão continuam e podem ser canceladas em Configurações.
+        Pagamentos processados pela InfinitePay. O Clipei Cut não vê nem guarda os dados do seu cartão. Os planos são pré-pagos: nada é cobrado automaticamente — para continuar, é só renovar.
       </span>
     </>
   );

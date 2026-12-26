@@ -1,6 +1,6 @@
 // Termos de uso e Política de privacidade do Clipei Cut.
 // Ao mudar o texto, troque a versão aqui e em supabase/functions/accept-terms.
-export const TERMS_VERSION = "2026-11-26";
+export const TERMS_VERSION = "2026-12-26";
 
 export type LegalDoc = { title: string; updated: string; sections: Array<{ h: string; p: string[] }> };
 
@@ -9,13 +9,13 @@ const CONTATO = "WhatsApp +55 62 99868-9137";
 
 export const TERMS: LegalDoc = {
   title: "Termos de uso",
-  updated: "21 de novembro de 2026",
+  updated: "26 de dezembro de 2026",
   sections: [
     {
       h: "1. Quem somos e o que é o Clipei Cut",
       p: [
         `O Clipei Cut é um aplicativo para Windows oferecido por ${EMPRESA} ("Clipei", "nós").`,
-        "O aplicativo usa inteligência artificial para encontrar os melhores momentos de vídeos (lives, gameplays, podcasts) e gerar clipes curtos com legenda. O vídeo é processado no seu computador; apenas o áudio é enviado aos nossos servidores para transcrição e análise.",
+        "O aplicativo usa inteligência artificial para encontrar os melhores momentos de vídeos (lives, gameplays, podcasts) e gerar clipes curtos com legenda. O corte, o formato e a legenda são feitos no seu computador, e o arquivo do vídeo não é enviado. Para a análise, o aplicativo envia aos nossos servidores e aos fornecedores de IA o áudio, o texto transcrito e imagens paradas de alguns momentos do vídeo, como explica a Política de privacidade.",
         "Ao criar uma conta ou usar o aplicativo, você concorda com estes Termos e com a Política de privacidade. Se não concordar, não use o Clipei Cut.",
       ],
     },
@@ -38,11 +38,9 @@ export const TERMS: LegalDoc = {
       h: "4. Planos, pagamentos e renovação",
       p: [
         "Os planos pagos dão direito a um número de horas de análise por mês, conforme descrito no aplicativo no momento da compra. As horas do plano não acumulam de um mês para o outro. Horas avulsas não vencem.",
-        "Os pagamentos são processados pela InfinitePay (CloudWalk). Assinaturas antigas no cartão continuam no Mercado Pago até serem canceladas. Não temos acesso aos dados completos do seu cartão.",
+        "Os pagamentos, por Pix ou cartão, são processados pela InfinitePay (CloudWalk). Não temos acesso aos dados completos do seu cartão.",
         "Os planos são pré-pagos (mensal ou anual): não há cobrança automática. Para continuar com o plano, renove pelo app antes do vencimento; o novo período soma ao que já existe.",
-        "Assinaturas mensais no cartão renovam automaticamente até serem canceladas. Você pode cancelar a renovação a qualquer momento em Configurações; o plano continua ativo até o fim do período já pago.",
-        "Pagamentos únicos (Pix, plano anual ou horas avulsas) valem pelo período ou quantidade contratada e não renovam sozinhos.",
-        "Os preços podem mudar. Mudanças não afetam períodos já pagos e serão avisadas com antecedência para assinaturas ativas.",
+        "Os preços podem mudar. Mudanças não afetam períodos já pagos e serão avisadas com antecedência a quem tem plano ativo.",
       ],
     },
     {
@@ -94,7 +92,7 @@ export const TERMS: LegalDoc = {
 
 export const PRIVACY: LegalDoc = {
   title: "Política de privacidade",
-  updated: "21 de novembro de 2026",
+  updated: "26 de dezembro de 2026",
   sections: [
     {
       h: "1. Quem cuida dos seus dados",
@@ -107,16 +105,18 @@ export const PRIVACY: LegalDoc = {
       h: "2. Dados que coletamos",
       p: [
         "Conta: e-mail, senha (guardada de forma criptografada) e nome de exibição.",
-        "Plano e uso: plano contratado, saldo e consumo de horas, datas de uso e registros de pagamento (valor, produto, data e identificador do pagamento). Os dados do cartão ficam com a empresa de pagamento (InfinitePay ou, em assinaturas antigas, Mercado Pago).",
+        "Plano e uso: plano contratado, saldo e consumo de horas, datas de uso e registros de pagamento (valor, produto, data e identificador do pagamento). Os dados do cartão ficam com a empresa de pagamento (InfinitePay).",
         "Segurança contra fraude: um código do seu computador, gerado a partir da identificação do Windows e embaralhado (não é possível recuperar a identificação original), e um código embaralhado do seu endereço de internet (IP).",
-        "Áudio dos vídeos: apenas o áudio é enviado para transcrição e análise. O áudio não é guardado por nós depois do processamento.",
-        "Não coletamos o seu vídeo: ele é processado no seu computador. Transcrições, projetos e clipes ficam salvos apenas no seu PC.",
+        "Áudio dos vídeos: é enviado para virar texto (transcrição). Não guardamos o áudio depois do processamento.",
+        "Imagens dos vídeos: para encontrar jogadas e escolher os melhores clipes, o aplicativo envia imagens paradas de alguns momentos do vídeo, em qualquer tipo de vídeo. Elas mostram o que estava na tela naquele momento, o que pode incluir a sua webcam, nomes e mensagens de chat. A quantidade depende da duração e do tipo do vídeo: em lives longas de jogo, pode passar de 200 imagens. Não guardamos essas imagens depois do processamento.",
+        "Texto: a transcrição e, se você informar, o seu nick no jogo são enviados para a escolha dos clipes e a criação de títulos e descrições. Não guardamos esse texto nos nossos servidores.",
+        "O arquivo do vídeo não é enviado: o corte, o formato e a legenda são feitos no seu computador. Transcrições, projetos e clipes ficam salvos apenas no seu PC.",
       ],
     },
     {
       h: "3. Para que usamos",
       p: [
-        "Prestar o serviço (criar a conta, analisar o áudio, gerar sugestões e controlar horas) — base legal: execução de contrato.",
+        "Prestar o serviço (criar a conta, analisar o áudio, as imagens e o texto, gerar sugestões e controlar horas) — base legal: execução de contrato.",
         "Processar pagamentos e cumprir obrigações fiscais e contábeis — base legal: execução de contrato e obrigação legal.",
         "Evitar fraudes e abusos, como várias contas para obter testes grátis — base legal: legítimo interesse.",
         "Atendimento e comunicações sobre a sua conta (por exemplo, códigos de confirmação e avisos de cobrança) — base legal: execução de contrato.",
@@ -125,7 +125,7 @@ export const PRIVACY: LegalDoc = {
     {
       h: "4. Com quem compartilhamos",
       p: [
-        "Supabase (banco de dados, login e servidores), Groq (transcrição do áudio), Anthropic (análise do texto e sugestões), InfinitePay/CloudWalk (pagamentos) e Mercado Pago (assinaturas antigas no cartão).",
+        "Supabase (banco de dados, login e servidores), Groq (transcrição do áudio), Anthropic (análise do texto e das imagens e sugestões) e InfinitePay/CloudWalk (pagamentos).",
         "Alguns desses fornecedores ficam fora do Brasil (por exemplo, nos Estados Unidos). Nesses casos, a transferência é feita para a execução do contrato com você e com fornecedores que adotam medidas de segurança compatíveis com a LGPD.",
         "Não vendemos os seus dados. Podemos compartilhar informações quando exigido por lei ou ordem judicial.",
       ],
@@ -136,7 +136,7 @@ export const PRIVACY: LegalDoc = {
         "Dados da conta: enquanto a conta existir. Ao excluir a conta, apagamos os dados pessoais.",
         "Registros de pagamento: pelo prazo exigido pela legislação fiscal (em geral, 5 anos), sem vínculo com o seu e-mail depois da exclusão da conta.",
         "Código do computador usado no teste grátis: mantido mesmo após a exclusão da conta, sem vínculo com você, apenas para impedir que o teste seja usado de novo no mesmo computador.",
-        "Áudio: descartado após o processamento.",
+        "Áudio, imagens e texto enviados para análise: não ficam guardados nos nossos servidores depois do processamento. Os fornecedores de IA podem manter registros por um prazo limitado (em geral, até 30 dias), ou por mais tempo quando a lei exigir ou em casos de abuso, conforme as políticas deles.",
       ],
     },
     {
