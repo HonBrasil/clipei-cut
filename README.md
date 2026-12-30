@@ -119,5 +119,13 @@ Os planos são pré-pagos, sem cobrança automática. Cada pagamento é aplicado
 
 Segredos no Supabase (Edge Functions › Secrets): `INFINITEPAY_HANDLE` e, opcional, `INFINITEPAY_API_KEY`.
 
+### Avisos de vencimento por e-mail
+O agendador do banco (`avisos-vencimento`, todo dia às 10h de Brasília) chama `plan-notices`, que envia pelo Resend:
+5 dias antes, 1 dia antes e 1 dia depois do vencimento. O botão do e-mail abre `renew`, que cria o pagamento do mesmo plano.
+Só recebe quem já pagou um plano; cada aviso sai uma vez por vencimento (tabela `plan_notices`).
+Segredo no Supabase: `RESEND_API_KEY` (opcionais: `RESEND_FROM`, `RESEND_REPLY_TO`). Começa desligado:
+`update public.notice_settings set enabled = true;` liga e `false` desliga.
+Teste: `select public.call_plan_notices('{"test_to":"seu@email"}');` envia os três modelos só para esse endereço.
+
 As funções do Mercado Pago (`mp-webhook`, `cancel-subscription`, `MP_ACCESS_TOKEN`) continuam no servidor como
 reserva: o `checkout` só as usa se `INFINITEPAY_HANDLE` não estiver configurado.

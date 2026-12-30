@@ -34,7 +34,7 @@ Atendimento e comunicações sobre a sua conta (por exemplo, códigos de confirm
 
 
 ## 4. Com quem compartilhamos
-Supabase (banco de dados, login e servidores), Groq (transcrição do áudio), Anthropic (análise do texto e das imagens e sugestões) e InfinitePay/CloudWalk (pagamentos).
+Supabase (banco de dados, login e servidores), Groq (transcrição do áudio), Anthropic (análise do texto e das imagens e sugestões), InfinitePay/CloudWalk (pagamentos) e Resend (envio dos avisos por e-mail sobre o seu plano).
 
 Alguns desses fornecedores ficam fora do Brasil (por exemplo, nos Estados Unidos). Nesses casos, a transferência é feita para a execução do contrato com você e com fornecedores que adotam medidas de segurança compatíveis com a LGPD.
 
