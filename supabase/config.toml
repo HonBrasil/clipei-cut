@@ -46,3 +46,12 @@ verify_jwt = true
 
 [functions.judge]
 verify_jwt = true
+
+
+# Chamada só pelo agendador do banco: a função confere a senha interna (Vault)
+[functions.plan-notices]
+verify_jwt = false
+
+# Botão do e-mail de vencimento: aberta no navegador, sem login; o código do link é conferido na função
+[functions.renew]
+verify_jwt = false
